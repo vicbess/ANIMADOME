@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.4.0 — 2026-11-22
+
+- Enregistrement Cinematic dans une fenêtre dédiée (autre processus) : l'outil reste fluide pendant l'enregistrement, la page principale suit l'avancement et peut être rechargée. La vue Cinematic (bouton grisé) est inaccessible pendant ce temps. À la fin, une fenêtre propose d'ouvrir le dossier de la vidéo.
+- Vidéos nommées Mix_aammjj_duréeMn_résolution (ex. Pyrobeats_261121_49mn_1080p) ; _2, _3… si le fichier existe déjà (une vidéo n'est jamais écrasée).
+- Cinematic : au rechargement la vue s'affiche directement (plus d'éclair de vue 2D) ; plus d'images noires si la lecture est lancée avant la fin de la préparation des effets.
+- Rappel « F5 : actualiser la page » en haut de chaque vue ; les boutons de dossier et de fichier s'ouvrent devant le navigateur ; RUN_ANIMADOME a son raccourci avec l'icône ANIMADÔME (dome-preview/tools/make-shortcut.ps1).
+- Dôme un peu plus petit dans toutes les vues ; barre de lecture du mix dessinée sur la vidéo ; poignée de redimensionnement du dôme masquée en Cinematic.
+- Nouveaux fonds Cinematic : Géode, Glitch, Glacier (fissures de glace, aurore, lac), Ruissellements (cycle de l'eau, montagnes, lac qui reflète le dôme, pluie, nuages), Forêt tropicale (monstera au premier plan, perroquets, profondeur de champ). Fond marin : méduses, algues dégradées. Volcan : roche texturée, failles en spirale, vignettage. Jour venteux : aurore boréale, bourrasques. Space-Opéra plus clair. Fond Roche supprimé.
+- Géode : fractales (arbres et cristaux en trémie) derrière les cristaux, qui se résorbent ; prismes qui clignotent sur les kicks, déviés et rebondissant sur le vrai contour du dôme, à sa couleur ; éclats aspirés vers le dôme ; glints.
+- Traînées de vitesse nettes à la base, floues au loin ; forme « Torsion » sans saut ; 3D sphere moins coûteuse ; effets qui s'atténuent près du dôme suivant sa forme réelle.
+- Règles de travail : nouvelle section « Lois de scénographie LED » (noir pur, 60 / 30 / 10, lissage attaque / relâchement, palette restreinte, respiration, un comportement par type de son) dans docs/moteur-effets.md.
+
 ## v2.3.1 — 2026-11-20
 
 Optimisation et rangement.

@@ -46,3 +46,6 @@ Ce que l'outil montre à l'écran n'est pas ce que les LEDs rendront : la vue 2D
 - Vixen Lights, concepts sACN : <https://www.vixenlights.com/docs/concepts/sacn/>
 - Forum Derivative (TouchDesigner), univers DMX : <https://forum.derivative.ca/t/dmx-universes-help/980391>
 - librosa (suivi de battements) : <https://librosa.org/doc/main/generated/librosa.beat.beat_track.html>
+
+## Écriture de la lumière
+Les principes de scénographie (noir pur, 60 / 30 / 10, lissage attaque / relâchement, palette restreinte, respiration, un comportement par type de son) sont dans dome-preview/docs/moteur-effets.md, section « Lois de scénographie LED ».

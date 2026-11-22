@@ -22,3 +22,6 @@ _local/
 
 # notes de version en préparation (locales, vidées à la publication)
 dome-preview/release-notes-next.md
+
+# raccourci local (chemins de la machine) : cree par dome-preview/tools/make-shortcut.ps1
+*.lnk

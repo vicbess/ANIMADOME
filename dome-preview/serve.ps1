@@ -446,6 +446,7 @@ public static class Srv {
         string dir = Path.Combine(Path.Combine(Path.Combine(root, "mixes"), mix), "exports"); string dq = q["dir"];
         if (!string.IsNullOrEmpty(dq) && Directory.Exists(dq)) dir = dq; else Directory.CreateDirectory(dir);   // dossier choisi par « Select output », sinon mixes/<mix>/exports
         _recOut = Path.Combine(dir, name + ".mp4");
+        for (int kk = 2; File.Exists(_recOut) && kk < 100; kk++) { _recOut = Path.Combine(dir, name + "_" + kk + ".mp4"); }   // ne jamais écraser une vidéo déjà enregistrée : _2, _3… (la page reprend le nom retenu)
         string aud = (q["audio"] ?? "").Replace('/', '\\'); string audPath = "";
         if (aud.Length > 0 && aud.IndexOf("..") < 0) audPath = Path.Combine(Path.Combine(Path.Combine(root, "mixes"), mix), aud);
         string hqA = q["audiohq"];   // son de meilleure qualité (WAV, FLAC…) choisi dans l'outil : remplace le son du mix pour la vidéo
@@ -477,7 +478,7 @@ public static class Srv {
       }
       if (ap == "/api/rec-pick") {   // boîte de dialogue Windows « choisir un dossier » (le serveur tourne sur le même PC)
         try {
-          string scr = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Dossier d export des videos'; if ($d.ShowDialog($f) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }";
+          string scr = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.StartPosition = 'CenterScreen'; $f.Show(); $f.Activate(); $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = 'Dossier d export des videos'; if ($d.ShowDialog($f) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) }";
           string enc = Convert.ToBase64String(Encoding.Unicode.GetBytes(scr));
           var pp = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand " + enc); pp.UseShellExecute = false; pp.RedirectStandardOutput = true; pp.CreateNoWindow = true;
           using (var pr = System.Diagnostics.Process.Start(pp)) { string o = pr.StandardOutput.ReadToEnd(); pr.WaitForExit(300000); return o.Trim(); }
@@ -485,7 +486,7 @@ public static class Srv {
       }
       if (ap == "/api/rec-pick-audio") {   // boîte de dialogue Windows « choisir un fichier son » (le serveur tourne sur le même PC)
         try {
-          string scrA = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Son de meilleure qualite (WAV, FLAC...)'; $d.Filter = 'Son (*.wav;*.flac;*.aif;*.aiff;*.m4a;*.mp3;*.ogg;*.opus)|*.wav;*.flac;*.aif;*.aiff;*.m4a;*.mp3;*.ogg;*.opus|Tous les fichiers|*.*'; if ($d.ShowDialog($f) -eq 'OK') { [Console]::Out.Write($d.FileName) }";
+          string scrA = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.StartPosition = 'CenterScreen'; $f.Show(); $f.Activate(); $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Son de meilleure qualite (WAV, FLAC...)'; $d.Filter = 'Son (*.wav;*.flac;*.aif;*.aiff;*.m4a;*.mp3;*.ogg;*.opus)|*.wav;*.flac;*.aif;*.aiff;*.m4a;*.mp3;*.ogg;*.opus|Tous les fichiers|*.*'; if ($d.ShowDialog($f) -eq 'OK') { [Console]::Out.Write($d.FileName) }";
           string encA = Convert.ToBase64String(Encoding.Unicode.GetBytes(scrA));
           var ppA = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand " + encA); ppA.UseShellExecute = false; ppA.RedirectStandardOutput = true; ppA.CreateNoWindow = true;
           using (var prA = System.Diagnostics.Process.Start(ppA)) { string oA = prA.StandardOutput.ReadToEnd(); prA.WaitForExit(300000); return oA.Trim(); }
@@ -496,7 +497,9 @@ public static class Srv {
           string mixO = CleanName(q["mix"], ""); if (mixO.Length == 0) return "KO mix manquant";
           string dirO = Path.Combine(Path.Combine(Path.Combine(root, "mixes"), mixO), "exports"); string dqO = q["dir"];
           if (!string.IsNullOrEmpty(dqO) && Directory.Exists(dqO)) dirO = dqO; else Directory.CreateDirectory(dirO);
-          System.Diagnostics.Process.Start("explorer.exe", "\"" + dirO + "\""); return "OK " + dirO;
+          System.Diagnostics.Process.Start("explorer.exe", "\"" + dirO + "\"");
+          try { string leaf = new DirectoryInfo(dirO).Name.Replace("'", ""); var pa = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"Start-Sleep -Milliseconds 900; (New-Object -ComObject WScript.Shell).AppActivate('" + leaf + "')\""); pa.UseShellExecute = false; pa.CreateNoWindow = true; System.Diagnostics.Process.Start(pa); } catch { }   // met la fenêtre de l'Explorateur au premier plan (devant le navigateur)
+          return "OK " + dirO;
         } catch (Exception ex) { return "KO " + ex.Message; }
       }
       if (ap == "/api/rec-text") {   // petit fichier texte (liste de chapitres) : dans le dossier du mix (where=mix) ou dans le dossier d'export
