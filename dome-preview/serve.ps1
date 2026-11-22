@@ -94,7 +94,7 @@ public static class Srv {
     lock (Lock) {
       string md = MixDir(root, dir), bk = Path.Combine(md, "clean", "backups", id); if (!Directory.Exists(bk)) return "sauvegarde introuvable";
       string tn = Path.GetFileName(txt ?? ""); int n = 0;
-      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json" }) {
+      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json", "layers.js", "layers-plan.json" }) {
         if (name == "") continue; if (name == tn && (!tn.StartsWith("descriptif-") || !tn.EndsWith(".txt"))) continue;
         string src = Path.Combine(bk, name); if (File.Exists(src)) { File.Copy(src, Path.Combine(md, name), true); n++; }
       }
@@ -256,12 +256,14 @@ public static class Srv {
   }
   static string SaveMixFile(string body, string root, string mix, string name, string backup) {
     if (!Regex.IsMatch(mix ?? "", @"^[A-Za-z0-9_-]{1,40}$")) return "KO mix invalide";
-    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
+    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
     if (!okName) return "KO fichier refusé";
     if (!Regex.IsMatch(backup ?? "", @"^[A-Za-z0-9_-]{3,60}$")) return "KO identifiant de sauvegarde invalide";
     if (body == null || body.Length < 2 || body.Length > 3000000) return "KO contenu invalide";
     if (name == "events-timing.json" && !body.TrimStart().StartsWith("{")) return "KO contenu invalide";
     if (name == "fxmap.js" && !body.Contains("window.FXMAP")) return "KO contenu invalide";
+    if (name == "layers.js" && !body.TrimStart().StartsWith("window.LAYERS")) return "KO contenu invalide";
+    if (name == "layers-plan.json" && !body.TrimStart().StartsWith("{")) return "KO contenu invalide";
     lock (Lock) {
       string md = Path.GetFullPath(Path.Combine(root, "mixes", mix)); if (!md.StartsWith(root) || !Directory.Exists(md)) return "KO mix introuvable";
       string target = Path.Combine(md, name), bk = Path.Combine(md, "clean", "backups", backup); Directory.CreateDirectory(bk);

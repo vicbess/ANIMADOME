@@ -1,6 +1,7 @@
 ﻿# Lit descriptif-pyrobeats.txt et produit descriptif.json (texte des phases, sous-étapes, évènements).
 # Code de mise en page :
 #   [02:15 => 04:40] Titre         début d'une phase (évolution d'un état à un autre)
+#   [02:15 => 04:40] {35b} Titre   idem, avec un numéro de phase imposé (phase insérée : 35b, 35b1…) ; sans numéro, la phase est numérotée par son rang parmi les phases sans numéro
 #     - [03:09 => 04:08] texte     sous-étape d'une phase
 #   *04:41* texte                  évènement ponctuel (event) ; le texte peut continuer sur les lignes suivantes
 #   **texte**                      partie TECHNIQUE (LEDs, barres, directions, intensité) -> gras, affichée en premier
@@ -24,7 +25,9 @@ foreach ($raw in $lines) {
   if ($line -match '^=+\s*$') { continue }
   if ($line -match '^\*\*CHAPITRE\s*\[(\d{1,2}:\d{2})\]\*\*\s*(.*)$') { $curCh = [pscustomobject]@{ start = ToSec $Matches[1]; text = $Matches[2].Trim() }; $chapters.Add($curCh); $inChapter = $true; $lastEv = $null; continue }
   if ($line -match '^\[(\d{1,2}:\d{2})\s*=>\s*(\d{1,2}:\d{2})\]\s*(.*)$') { $inChapter = $false;
-    $cur = [pscustomobject]@{ start = ToSec $Matches[1]; end = ToSec $Matches[2]; title = $Matches[3].Trim(); tech = ''; text = ''; audio = ''
+    $hs = ToSec $Matches[1]; $he = ToSec $Matches[2]; $ttl = $Matches[3].Trim(); $num = ''
+    if ($ttl -match '^\{([0-9]+(?:[a-z][0-9]*)*)\}\s*(.*)$') { $num = $Matches[1]; $ttl = $Matches[2].Trim() }   # numéro de phase inséré à la main : {35b} Titre (voir docs/moteur-effets.md)
+    $cur = [pscustomobject]@{ start = $hs; end = $he; title = $ttl; num = $num; tech = ''; text = ''; audio = ''
                        sub = (New-Object System.Collections.Generic.List[object]); prov = $prov }
     $phases.Add($cur); $lastEv = $null; continue }
   if ($line -match '^\s+-\s+\[(\d{1,2}:\d{2})\s*=>\s*(\d{1,2}:\d{2})\]\s*(.*)$' -and $cur) {

@@ -1830,6 +1830,7 @@ Object.assign(FX, {
 
 /* ---------- Descriptif (texte) + effets, rechargés à chaud ---------- */
 let PH = [], EV = [], DUR = Math.floor(NF/10), lastTxt = '';
+function phLab(i){ return (PH[i]&&PH[i].num)||String((i|0)+1); }   /* numéro de la phase i (« 35b » pour une phase insérée) ; les outils Python gardent le rang (i+1) */
 const key = s => mmss(s);
 // Mix sans partition d'effets (pas encore travaillé) : dôme éteint. Sinon, phase non associée : pulsation par défaut.
 /* ---------- EFFECTS BANK : animations-type SANS couleur ----------
@@ -1873,7 +1874,8 @@ const DEFAULT_FX = Object.keys(FXMAP.phases||{}).length ? { palette:'fire', fx:[
 function applyDescriptif(d){
   DUR = d.duration || DUR;
   PH = d.phases.map(p => { const m = FXMAP.phases[key(p.start)] || DEFAULT_FX;
-    return { start:p.start, end:p.end, title:p.title||'(sans titre)', tech:p.tech||"", text:p.text, audio:p.audio, sub:p.sub||[], prov:p.prov, palette:m.palette, fx:m.fx, mapped:!!FXMAP.phases[key(p.start)] }; });
+    return { start:p.start, end:p.end, title:p.title||'(sans titre)', num:p.num||'', numFixed:!!p.num, tech:p.tech||"", text:p.text, audio:p.audio, sub:p.sub||[], prov:p.prov, palette:m.palette, fx:m.fx, mapped:!!FXMAP.phases[key(p.start)] }; });
+  { let nn=0; PH.forEach(p=>{ p.num=p.num?String(p.num):String(++nn); }); }   /* numéro affiché : celui imposé dans le descriptif ({35b}), sinon le rang parmi les phases sans numéro imposé : insérer une phase ne renumérote jamais les autres */
   EV = (d.events||[]).map(e => { const k=key(e.t), m = FXMAP.events[k]; /* instant réel : déplacé à la main sur la timeline (events-timing.json) > 'at' de fxmap > seconde notée dans le descriptif */ const on=(EVT[k]!==undefined)?EVT[k]:(m&&m.at!==undefined)?m.at:e.t; return { k, t:e.t, on, name:shortName(e.text), text:e.text, dur:m?m.dur:4, span:m?m.span:undefined, span0:m?m.span:undefined, rush:m?m.rush:undefined, txtDur:Math.max(2, m?m.dur:0), fx:m?(Array.isArray(m.fx)?m.fx:[m.fx]).map(x=>Object.assign({},x,{t0:on})):[] }; });
   /* doublons d'events (Maj+clic sur la poignée) : mémorisés dans events-timing.json sous __dups = [{k:'02:21', on:142.3}] */
   (EVT.__dups||[]).forEach(dp=>{ const b=String(dp.k).startsWith('lib:')?evLibEvent(String(dp.k).slice(4),dp.on,dp.span):EV.find(e=>e.k===dp.k&&!e.isDup); if(!b) return; let c=Object.assign({},b,{ isDup:true, on:dp.on, fx:b.fx.map(f=>Object.assign({},f,{t0:dp.on})) }); if(dp.span&&b.span&&!b.isLib) evSetSpan(c,dp.span); if(dp.ov){ c.ov=dp.ov; c.fx.forEach(f=>Object.assign(f,dp.ov)); } EV.push(c); });   /* dp.ov : réglages propres à cette copie (ex. couleur), enregistrés avec elle */
@@ -1914,8 +1916,9 @@ const layerOfFx=fx=>fx&&fx.layer==='mod'?'mod':'base';
 const LAYERS=(window.LAYERS&&typeof window.LAYERS==='object')?window.LAYERS:{ mods:[], events:[] };
 const OFFSET=(()=>{ try{ return new Set(JSON.parse(localStorage.getItem('animadome_off_'+(window.MIX&&MIX.slug))||'[]')); }catch(e){ return new Set(); } })();
 const saveOff=()=>{ try{ localStorage.setItem('animadome_off_'+(window.MIX&&MIX.slug),JSON.stringify([...OFFSET])); }catch(e){} };
-const BASEADD=new Map(); (LAYERS.base||[]).forEach(b=>{ if(!b.add) return; const fx=Object.assign({},b.add,{ win:b.win, layer:'base', auto:true, why:b.why }); if(!BASEADD.has(b.ph)) BASEADD.set(b.ph,[]); BASEADD.get(b.ph).push(fx); });   /* effets de base ajoutés par la passe automatique (par ex. des braises dans les passages calmes) : jamais écrits dans fxmap.js */
-const MODIDX=new Map(); (LAYERS.mods||[]).forEach(m=>{ const k=m.ph+'|'+m.on; if(!MODIDX.has(k)) MODIDX.set(k,[]); MODIDX.get(k).push(m); });
+const BASEADD=new Map(), MODIDX=new Map();
+function layersIndex(){ BASEADD.clear(); MODIDX.clear(); (LAYERS.base||[]).forEach(b=>{ if(!b.add) return; const fx=Object.assign({},b.add,{ win:b.win, layer:'base', auto:true, why:b.why }); if(!BASEADD.has(b.ph)) BASEADD.set(b.ph,[]); BASEADD.get(b.ph).push(fx); }); (LAYERS.mods||[]).forEach(m=>{ const k=m.ph+'|'+m.on; if(!MODIDX.has(k)) MODIDX.set(k,[]); MODIDX.get(k).push(m); }); }   /* effets de base ajoutés par la passe automatique (par ex. des braises dans les passages calmes) : jamais écrits dans fxmap.js */
+layersIndex();
 const KIND_LABEL={ level:'Intensité', beat:'Rythme', speed:'Accélération', pal:'Couleur' };
 function modVal(m,t){ const P=m.pts; if(t<=P[0][0]) return P[0][1]; for(let i=1;i<P.length;i++) if(t<=P[i][0]){ const a=P[i-1], b=P[i], k=(t-a[0])/Math.max(1e-6,b[0]-a[0]); return a[1]+(b[1]-a[1])*k; } return P[P.length-1][1]; }
 function modWarp(m,t){ const P=m.pts; let s=0; for(let i=1;i<P.length;i++){ const a=P[i-1], b=P[i]; if(t<=a[0]) break; const e=Math.min(t,b[0]), k=(e-a[0])/Math.max(1e-6,b[0]-a[0]), ve=a[1]+(b[1]-a[1])*k; s+=(e-a[0])*(a[1]+ve)/2; } return s; }
@@ -2516,10 +2519,10 @@ sync3UI();
         if(e.isDup) return { dup:1, k:e.k, on:t3(e.on), span:t3(e.span), ov:e.ov };
         return { k:e.k, name:e.name, on:t3(e.on), span:t3(e.span), text:e.text, def:(FXMAP.events||{})[e.k]||null, ov:e.ov }; });
       const content={ start:p.start, end:p.end, title:p.title, descriptif:blocks[p.start]||'', fx:(FXMAP.phases||{})[mmss(p.start)]||null, events:evs };
-      phases.push(Object.assign({ id:ID(p.start), version:1, hash:h53(JSON.stringify(content)) },content)); });
+      phases.push(Object.assign({ id:ID(p.start), num:p.num, version:1, hash:h53(JSON.stringify(content)) },content)); });
     let prev=null; try{ const r=await fetch(mixPath('publish/'+user+'_phases.json')+'?'+Date.now()); if(r.ok) prev=await r.json(); }catch(e){}
-    const pm={}; if(prev&&prev.phases) prev.phases.forEach(p=>{ pm[p.id]=p; }); const stat={ nouveau:[], modifie:[], inchange:[] };
-    phases.forEach((p,i)=>{ const o=pm[p.id]; if(!o){ p.version=1; stat.nouveau.push(i+1); } else if(o.hash===p.hash){ p.version=o.version; stat.inchange.push(i+1); } else { p.version=(o.version||1)+1; stat.modifie.push(i+1); } });
+    const pm={}, prevNum=!!(prev&&prev.phases&&prev.phases.some(p=>p.num!==undefined)); if(prev&&prev.phases) prev.phases.forEach(p=>{ pm[p.id]=p; if(p.num!==undefined) pm['n'+p.num]=p; }); const stat={ nouveau:[], modifie:[], inchange:[] };
+    phases.forEach((p,i)=>{ const o=prevNum?pm['n'+p.num]:pm[p.id]; if(!o){ p.version=1; stat.nouveau.push(phLab(i)); } else if(o.hash===p.hash){ p.version=o.version; stat.inchange.push(phLab(i)); } else { p.version=(o.version||1)+1; stat.modifie.push(phLab(i)); } });
     return { pack:{ format:1, mix:MIX.slug, user, publishedAt:new Date().toISOString(), toolVersion:window.TOOL_VERSION||'', audio:MIX.audio, duration:(typeof DUR!=='undefined'?DUR:null), phases }, stat, hadPrev:!!prev }; }
   function modal(title,html){ const old=document.getElementById('verModal'); if(old) old.remove(); const m=document.createElement('div'); m.id='verModal';
     m.innerHTML='<div class="vm-box"><div class="vm-h"><b>'+title+'</b><button class="chip vm-x">×</button></div><div class="vm-b">'+html+'</div></div>'; document.body.appendChild(m);
@@ -2560,7 +2563,11 @@ sync3UI();
   async function getRemote(force){ try{ const r=JSON.parse(await api('/api/publish-remote?mix='+encodeURIComponent(MIX.slug)+(force?'&force=1':'&known='+remote.sha))); if(r.error) return null; remote.ctx=r.ctx||remote.ctx; if(r.same&&remote.pubs) return remote.pubs;
       const pubs=[]; for(const [f,txt] of Object.entries(r.files||{})){ try{ const j=JSON.parse(txt); pubs.push({ file:f, user:j.user||f.replace(/_phases\.json$/,''), data:j }); }catch(e){} } remote={ sha:r.sha, pubs, ctx:r.ctx }; return pubs; }catch(e){ return null; } }
   async function getPubs(force){ const p=await getRemote(force); if(p) return { pubs:p, src:'GitHub' }; const lf=await listFiles(false); return { pubs:lf.files?await loadPubs(lf.files):[], src:'local' }; }
-  async function recompute(pubs){ const u=await whoami(); await refreshLocal(); const s=new Set(); pubs.filter(x=>x.user!==u).forEach(pb=>(pb.data.phases||[]).forEach(p=>{ const l=localPh[p.id]; if(l&&l.hash!==p.hash) s.add(p.id); })); window.PHMARKED=s; }
+  /* phase locale correspondant à une phase publiée : même numéro si le paquet en porte, sinon même début, sinon plus fort recouvrement (anciens paquets) */
+  function overlapBest(list,s,e,get){ let best=null, bo=0; list.forEach(x=>{ const a=get(x), ov=Math.min(a.end,e)-Math.max(a.start,s), fr=ov/Math.max(1e-6,Math.min(a.end-a.start,e-s)); if(fr>bo){ bo=fr; best=x; } }); return bo>=.5?best:null; }
+  const localFor=(p,hasNum)=>hasNum?PH.find(q=>String(q.num)===String(p.num)):(PH.find(q=>ID(q.start)===p.id)||overlapBest(PH,p.start,p.end,q=>q));
+  const pubFor=(list,P)=>{ if(list.some(x=>x.num!==undefined)) return list.find(x=>String(x.num)===String(P.num))||null; return list.find(x=>x.id===ID(P.start))||overlapBest(list,P.start,P.end,x=>x); };
+  async function recompute(pubs){ const u=await whoami(); await refreshLocal(); const s=new Set(); pubs.filter(x=>x.user!==u).forEach(pb=>{ const L0=pb.data.phases||[], hasNum=L0.some(x=>x.num!==undefined); L0.forEach(p=>{ const q=localFor(p,hasNum); if(!q) return; const l=localPh[ID(q.start)]; if(l&&l.hash!==p.hash) s.add(ID(q.start)); }); }); window.PHMARKED=s; }
   function updateCtxBadge(){ const c=remote.ctx; let b=document.getElementById('ctxBadge'); const upd=c&&c.remote&&c.remote!==c.head&&c.local===c.head;
     if(!upd){ if(b) b.remove(); return; } if(!b){ b=document.createElement('button'); b.id='ctxBadge'; b.className='chip'; document.getElementById('pubMenu').after(b); }
     if(upd){ b.disabled=false; b.textContent='● contexte mis à jour : récupérer'; b.style.color='#ffe14a'; b.title='Un collaborateur a publié une nouvelle version de CONTEXT.md (le contexte de ce mix pour Claude). Clique pour la récupérer.'; b.onclick=async()=>{ b.disabled=true; b.textContent='récupération…'; await api('/api/publish-list?mix='+encodeURIComponent(MIX.slug)+'&pull=1'); await refreshMarks(true); }; } }
@@ -2571,11 +2578,12 @@ sync3UI();
     m.innerHTML='<div class="vm-box"><div class="vm-h"><b>'+title+'</b><button class="chip vm-x">×</button></div><div class="vm-b">'+html+'</div></div>'; document.body.appendChild(m);
     m.querySelector('.vm-x').onclick=()=>m.remove(); m.addEventListener('pointerdown',ev=>{ if(ev.target===m) m.remove(); }); return m; }
   /* petit menu au clic sur la barre colorée d'une phase */
-  window.openPhaseMenu=(ev,i)=>{ const old=document.getElementById('phMenu'); if(old) old.remove(); if(i<0||!PH[i]) return;
+  window.openPhaseMenu=(ev,i,tClick)=>{ const old=document.getElementById('phMenu'); if(old) old.remove(); if(i<0||!PH[i]) return; const tI=(tClick===undefined)?null:Math.round(tClick), okI=tI!==null&&tI>=PH[i].start+1&&tI<=PH[i].end-1;
     const m=document.createElement('div'); m.id='phMenu'; m.style.cssText='position:fixed;left:'+Math.min(ev.clientX,innerWidth-190)+'px;top:'+(ev.clientY+12)+'px;z-index:90;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px;box-shadow:0 8px 24px #000a';
-    const marked=window.PHMARKED&&window.PHMARKED.has(ID(PH[i].start)); m.innerHTML='<div style="display:flex;flex-direction:column;gap:5px;min-width:175px"><button class="chip" id="phUp" title="Vérifie sur GitHub s’il y a des mises à jour pour cette phase et propose de les récupérer">Update phase '+(i+1)+(marked?' ●':'')+'</button><button class="chip" id="phGh" title="Ouvrir le dépôt GitHub des phases">Go to phases Github</button><button class="chip" id="phPub">publish phases</button></div>'; document.body.appendChild(m);
+    const marked=window.PHMARKED&&window.PHMARKED.has(ID(PH[i].start)); m.innerHTML='<div style="display:flex;flex-direction:column;gap:5px;min-width:175px"><button class="chip" id="phUp" title="Vérifie sur GitHub s’il y a des mises à jour pour cette phase et propose de les récupérer">Update phase '+phLab(i)+(marked?' ●':'')+'</button>'+(tI!==null?'<button class="chip" id="phIns"'+(okI?'':' disabled')+' title="'+(okI?'Coupe cette phase en deux à cet instant : la nouvelle phase (partie de droite) garde les effets de la phase actuelle, rien ne change à l’image ; les events ne bougent pas':'Trop près du début ou de la fin de la phase')+'">Insert new phase at '+mmss(tI)+'</button>':'')+'<button class="chip" id="phGh" title="Ouvrir le dépôt GitHub des phases">Go to phases Github</button><button class="chip" id="phPub">publish phases</button></div>'; document.body.appendChild(m); { const bb=m.getBoundingClientRect(); if(bb.bottom>innerHeight-6) m.style.top=Math.max(6,ev.clientY-bb.height-10)+'px'; }   /* près du bas de l’écran (la timeline est en bas) : le menu s’ouvre au-dessus du clic */
     const close=e2=>{ if(m.contains(e2.target)&&e2.type==='pointerdown'){ return; } m.remove(); document.removeEventListener('pointerdown',close,true); };
     setTimeout(()=>document.addEventListener('pointerdown',close,true),0); m.querySelector('#phUp').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); openPull(i); };
+    const bIns=m.querySelector('#phIns'); if(bIns) bIns.onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); window.aniInsertPhase(i,tI); };
     m.querySelector('#phPub').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); const b=document.getElementById('btnPubPhases'); if(b) b.click(); };
     m.querySelector('#phGh').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); window.open('https://github.com/vicbess/MIX_Animadome','_blank','noopener'); }; };
   /* ----- modifications de fichiers (calculées dans la page, enregistrées par le serveur avec sauvegarde) ----- */
@@ -2607,19 +2615,24 @@ sync3UI();
       else { o[e.k]=e.on; if(e.span&&e.def&&e.def.span&&Math.abs(e.span-e.def.span)>.001){ o.__spans=o.__spans||{}; o.__spans[e.k]=e.span; } } });
     if(!o.__dups.length) delete o.__dups; if(o.__spans&&!Object.keys(o.__spans).length) delete o.__spans; if(o.__removed){ o.__removed=o.__removed.filter(k=>!pkgBase.includes(k)); if(!o.__removed.length) delete o.__removed; }
     return JSON.stringify(o); }
+  /* fenêtre de confirmation indépendante (ne ferme pas la fenêtre « Update phase » dessous) */
+  const askConfirm=msg=>new Promise(res=>{ const o=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:100030;background:#0009;display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif'; o.innerHTML='<div style="background:#14141c;color:#dcdce6;border:1px solid #3a3a48;border-radius:10px;padding:18px 20px;max-width:430px;box-shadow:0 10px 40px #000b"><div style="margin-bottom:14px;line-height:1.5">'+esc(msg)+'</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="chip" id="cfN">Annuler</button><button class="chip" id="cfY" style="background:#2b5f8f;border-color:#4a8fc8;color:#fff">Oui, updater</button></div></div>'; document.body.appendChild(o); const done=v=>{ o.remove(); res(v); }; o.querySelector('#cfY').onclick=()=>done(true); o.querySelector('#cfN').onclick=()=>done(false); o.addEventListener('pointerdown',e=>{ if(e.target===o) done(false); }); });
   async function openPull(i){
-    const P=PH[i], id=ID(P.start), m=modal('Update phase '+(i+1),'<div class="vm-t">Vérification des mises à jour sur GitHub…</div>'), body=m.querySelector('.vm-b');
+    const P=PH[i], id=ID(P.start), m=modal('Update phase '+phLab(i),'<div class="vm-t">Vérification des mises à jour sur GitHub…</div>'), body=m.querySelector('.vm-b');
     const gp=await getPubs(true), pubs=gp.pubs; await refreshLocal(); const L=localPh[id], cands=[];
-    pubs.forEach(pb=>{ const p=(pb.data.phases||[]).find(x=>x.id===id); if(p) cands.push({ user:pb.user, p, at:pb.data.publishedAt||'', same:!!L&&L.hash===p.hash, bornes:Math.abs(p.start-P.start)>.5||Math.abs(p.end-P.end)>.5 }); });
+    pubs.forEach(pb=>{ const p=pubFor(pb.data.phases||[],P); if(p){ const bornes=Math.abs(p.start-P.start)>.5||Math.abs(p.end-P.end)>.5; cands.push({ user:pb.user, p, at:pb.data.publishedAt||'', same:!!L&&L.hash===p.hash&&!bornes, bornes }); } });
     cands.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
-    const nouv=cands.filter(c=>!c.same&&!c.bornes).length; body.innerHTML='<div class="vm-t" style="color:'+(nouv?'#ffe14a':'#7ee787')+'"><b>'+(nouv?(nouv===1?'Une mise à jour est disponible':nouv+' mises à jour sont disponibles')+' pour cette phase.':(cands.length?'Cette phase est à jour.':'Aucune publication ne contient cette phase.'))+'</b>'+(gp.src==='GitHub'?'':' <span style="opacity:.8">(GitHub injoignable : fichiers locaux)</span>')+'</div><div class="vm-t">Phase <b>'+(i+1)+'</b> — '+esc(P.title)+'. Choisis la version à récupérer : elle remplace le texte, les réglages et les events de cette phase (une sauvegarde est faite, tu pourras annuler).</div>'
-      +(cands.length?'<div class="vm-list">'+cands.map((c,k)=>'<label class="vm-i"><input type="radio" name="vmPh" value="'+k+'"'+(c.bornes?' disabled':'')+'> <b>'+esc(c.user)+'</b> <span class="vm-d">v'+c.p.version+' · '+esc(String(c.at).slice(0,10))+' · '+c.p.events.length+' events</span>'+(c.same?' <i>(identique à ta version)</i>':'')+(c.bornes?' <b class="vm-w">bornes différentes : '+c.p.start+'→'+c.p.end+' s (non géré)</b>':'')+'</label>').join('')+'</div>':'<div class="vm-t">Aucune publication ne contient cette phase.</div>')
+    const nouv=cands.filter(c=>!c.same).length; body.innerHTML='<div class="vm-t" style="color:'+(nouv?'#ffe14a':'#7ee787')+'"><b>'+(nouv?(nouv===1?'Une mise à jour est disponible':nouv+' mises à jour sont disponibles')+' pour cette phase.':(cands.length?'Cette phase est à jour.':'Aucune publication ne contient cette phase.'))+'</b>'+(gp.src==='GitHub'?'':' <span style="opacity:.8">(GitHub injoignable : fichiers locaux)</span>')+'</div><div class="vm-t">Phase <b>'+phLab(i)+'</b> — '+esc(P.title)+'. Choisis la version à récupérer : elle remplace le texte, les réglages et les events de cette phase (une sauvegarde est faite, tu pourras annuler).</div>'
+      +(cands.length?'<div class="vm-list">'+cands.map((c,k)=>'<label class="vm-i"><input type="radio" name="vmPh" value="'+k+'"> <b>'+esc(c.user)+'</b> <span class="vm-d">v'+c.p.version+' · '+esc(String(c.at).slice(0,10))+' · '+c.p.events.length+' events</span>'+(c.same?' <i>(identique à ta version)</i>':'')+(c.bornes?' <b class="vm-w">timing différent : '+mmss(c.p.start)+' → '+mmss(c.p.end)+' (le tien : '+mmss(P.start)+' → '+mmss(P.end)+')</b>':'')+'</label>').join('')+'</div>':'<div class="vm-t">Aucune publication ne contient cette phase.</div>')
       +'<div class="vm-r"><button class="chip" id="vmGo">Récupérer cette version</button><button class="chip" id="vmClose">Fermer</button></div><pre id="vmLog" class="vm-log"></pre>';
     m.querySelector('#vmClose').onclick=()=>m.remove();
     m.querySelector('#vmGo').onclick=async()=>{ const sel=m.querySelector('input[name=vmPh]:checked'), log=m.querySelector('#vmLog'); if(!sel){ log.textContent='Choisis une version dans la liste.'; return; }
+      if(cands[+sel.value].bornes&&!(await askConfirm('Le timing de cette phase a changé ou bien une nouvelle phase a été insérée ici. Voulez-vous quand même updater ? Cette action est annulable.'))) return;
       const go=m.querySelector('#vmGo'); go.disabled=true; log.textContent='Mise à jour en cours…'; try{ log.textContent=await applyPull(i,cands[+sel.value],m); }catch(e){ log.textContent='KO '+e.message; go.disabled=false; } }; }
   async function applyPull(i,c,m){
     const P=PH[i], pk=Object.assign({},c.p,{ __key:mmss(P.start) }), lo=P.start-1e-6, hi=P.end-1e-6, bid='pull-'+new Date().toISOString().replace(/\D/g,'').slice(0,14);
+    let dropped=0; { const hl=(pk.descriptif||'').split(/\r?\n/), hm=/^\[(\d{1,2}):(\d{2})\s*=>\s*(\d{1,2}):(\d{2})\](.*)$/.exec(hl[0]||''); if(hm){ const rest=hm[5].replace(/^\s*\{[0-9a-z]+\}/,'').trim(); hl[0]='['+mmss(P.start)+' => '+mmss(P.end)+'] '+(P.numFixed?'{'+P.num+'} ':'')+rest; pk.descriptif=hl.join('\n'); }   /* le timing et le numéro de TA phase sont gardés (le contenu vient de l’autre version) */
+      const n0=pk.events.length; pk.events=pk.events.filter(x=>x.on===undefined||(x.on>=lo&&x.on<hi)); dropped=n0-pk.events.length; }
     const localBase=EV.filter(e=>!e.isDup&&!e.isLib&&e.on>=lo&&e.on<hi).map(e=>e.k), pkgBase=pk.events.filter(x=>!x.dup&&!x.lib).map(x=>x.k), rmKeys=[...new Set(localBase.concat(pkgBase))];
     const getTxt=async n=>{ const r=await fetch(mixPath(n)+'?'+Date.now()); if(!r.ok) throw new Error('lecture de '+n+' impossible'); return r.text(); };
     const fx2=editFxmap(await getTxt('fxmap.js'),pk,rmKeys), ds2=editDescriptif(await getTxt(MIX.descriptif),P,pk,rmKeys), tm2=editTiming(P,pk,rmKeys,pkgBase);
@@ -2630,11 +2643,115 @@ sync3UI();
     const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(ds2)!==nh(await getTxt(MIX.descriptif))) throw new Error('le nombre de phases du descriptif changerait, rien n\'a été modifié');
     await save('fxmap.js',fx2); await save(MIX.descriptif,ds2); await save('events-timing.json',tm2);
     let ctxMsg=''; try{ ctxMsg=(await api('/api/merge-context?mix='+encodeURIComponent(MIX.slug),'')).replace(/^OK\s*/,''); }catch(e){}
-    const log=m.querySelector('#vmLog'); log.textContent='OK\nPhase '+(i+1)+' mise à jour depuis '+c.user+' (v'+c.p.version+').\nSauvegarde : clean/backups/'+bid+'\n'+pk.events.length+' events appliqués ; '+localBase.length+' anciens events remplacés.'+(ctxMsg?'\nContexte du mix : '+ctxMsg:'');
+    const log=m.querySelector('#vmLog'); log.textContent='OK\nPhase '+phLab(i)+' mise à jour depuis '+c.user+' (v'+c.p.version+').\nSauvegarde : clean/backups/'+bid+'\n'+pk.events.length+' events appliqués ; '+localBase.length+' anciens events remplacés.'+(dropped?'\n'+dropped+' event(s) de l’autre version tombent hors du timing de ta phase : ignorés.':'')+(ctxMsg?'\nContexte du mix : '+ctxMsg:'');
     const r=m.querySelector('.vm-r'); r.innerHTML='<button class="chip" id="vmUndo">Annuler</button><button class="chip" id="vmReload">Recharger la page</button>';
     r.querySelector('#vmReload').onclick=()=>location.reload();
     r.querySelector('#vmUndo').onclick=async()=>{ const u=await api('/api/clean-undo?dir='+encodeURIComponent(MIX.dir)+'&id='+bid+'&txt='+encodeURIComponent(MIX.descriptif),''); log.textContent=u==='ok'?'Version précédente restaurée. Recharge la page.':'Annulation : '+u; };
     return log.textContent; }
+})();
+
+/* ---------- Édition des phases : poignée sur le séparateur de deux phases (barre colorée de la timeline) et insertion d'une nouvelle phase ----------
+   Déplacer un séparateur change la fin de la phase de gauche ET le début de la phase de droite (descriptif, clés de fxmap.js, calques automatiques) ; les events ne bougent jamais ; seul l'endroit où l'anim de base et les anims secondaires passent à la phase suivante change. Une phase ne peut être ni supprimée (durée minimale 1 s) ni déplacée dans l'ordre.
+   Insérer une phase coupe la phase cliquée en deux : la partie de droite devient la nouvelle phase, qui hérite des effets de la phase d'origine (rien ne change à l'image) ; son numéro est celui de la phase d'origine + une lettre (35 → 35b → 35b1 → 35b1b…), sauf sur la dernière phase : la numérotation continue (30 → 31). Tout est sauvegardé (clean/backups/<id>) et annulable. */
+(function(){
+  const api=(p,body)=>fetch(p,{ method:body===undefined?'GET':'POST', headers:{ 'X-Animadome':'1' }, body }).then(r=>r.text());
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const getTxt=async(n,optional)=>{ const r=await fetch(mixPath(n)+'?'+Date.now(),{ cache:'no-store' }); if(!r.ok){ if(optional) return null; throw new Error('lecture de '+n+' impossible'); } return r.text(); };
+  const hdrRe=/^\[(\d{1,2}):(\d{2})\s*=>\s*(\d{1,2}):(\d{2})\](.*)$/;
+  const endOfRegion=(lines,e)=>{ while(e<lines.length&&!/^\[(\d{1,2}):(\d{2})\s*=>/.test(lines[e])&&!/^=+\s*$/.test(lines[e])&&!lines[e].startsWith('Questions')&&!lines[e].startsWith('**CHAPITRE')&&!/PARTIR D.ICI/.test(lines[e])) e++; return e; };
+  const findHdr=(lines,start)=>{ for(let i=0;i<lines.length;i++){ const m=hdrRe.exec(lines[i]); if(m&&(+m[1])*60+(+m[2])===start) return i; } return -1; };
+  const hdrLine=(s,e,rest)=>'['+mmss(s)+' => '+mmss(e)+']'+rest;
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  let busy=false;
+
+  /* ----- numéro de la nouvelle phase ----- */
+  function newLabel(i){ if(i===PH.length-1) return '';   /* dernière phase : on ajoute une phase à la fin, la numérotation d'origine continue */
+    const base=PH[i].num, used=new Set(PH.map(p=>p.num)), digitEnd=/\d$/.test(base);
+    const sfx=digitEnd?'bcdefghijklmnopqrstuvwxyz'.split(''):Array.from({length:99},(_,k)=>String(k+1));
+    for(const s of sfx) if(!used.has(base+s)) return base+s;
+    return base+'x'+Date.now().toString(36); }
+
+  /* ----- éditions de fichiers (calculées ici, enregistrées par le serveur avec sauvegarde) ----- */
+  function fxBlock(txt){ txt=txt.replace(/\r\n/g,'\n'); const A='\n  phases: {\n', ps=txt.indexOf(A), pe=txt.indexOf('\n  },\n',ps); if(ps<0||pe<0) throw new Error('structure de fxmap.js inattendue'); return { txt, a:ps+A.length, b:pe }; }
+  function fxRename(txt,oldK,newK){ const f=fxBlock(txt), blk=f.txt.slice(f.a,f.b), re=new RegExp('^(\\s*)"'+oldK+'": ','m'); if(new RegExp('^\\s*"'+newK+'": ','m').test(blk)) throw new Error('une phase commence déjà à '+newK+' dans fxmap.js'); if(!re.test(blk)) return f.txt; return f.txt.slice(0,f.a)+blk.replace(re,(m0,sp)=>sp+'"'+newK+'": ')+f.txt.slice(f.b); }
+  function fxCopy(txt,oldK,newK){ const f=fxBlock(txt), blk=f.txt.slice(f.a,f.b), re=new RegExp('^(\\s*)"'+oldK+'": (.*)$','m'), m=re.exec(blk); if(!m) return f.txt; if(new RegExp('^\\s*"'+newK+'": ','m').test(blk)) throw new Error('une phase commence déjà à '+newK+' dans fxmap.js'); const at=m.index+m[0].length; return f.txt.slice(0,f.a)+blk.slice(0,at)+'\n'+m[1]+'"'+newK+'": '+m[2]+blk.slice(at)+f.txt.slice(f.b); }
+  function layersRenamePh(txt,oldS,newS){ return txt.replace(new RegExp('"ph":\\s*'+oldS+'(?:\\.0+)?(?=[,}\\s])','g'),'"ph":'+newS+'.0'); }
+  function planRename(txt,oldS,newS){ const re=new RegExp('^(\\s*)"'+oldS+'":','m'); if(new RegExp('^\\s*"'+newS+'":','m').test(txt)) return txt; return txt.replace(re,(m0,sp)=>sp+'"'+newS+'":'); }
+  const validate=files=>{ if(files['fxmap.js']){ try{ new Function(files['fxmap.js'].replace('window.FXMAP','var FXMAP')); }catch(e){ throw new Error('fxmap.js obtenu invalide ('+e.message+'), rien n\'a été modifié'); } }
+    if(files['layers-plan.json']){ try{ JSON.parse(files['layers-plan.json']); }catch(e){ throw new Error('layers-plan.json obtenu invalide, rien n\'a été modifié'); } }
+    if(files['layers.js']){ try{ new Function(files['layers.js'].replace('window.LAYERS','var LAYERS')); }catch(e){ throw new Error('layers.js obtenu invalide, rien n\'a été modifié'); } } };
+  async function saveAll(files,bid){ const order=['fxmap.js','layers.js','layers-plan.json',MIX.descriptif]; let any=false;
+    try{ for(const n of order){ if(files[n]==null) continue; const r=await api('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name='+encodeURIComponent(n)+'&backup='+bid,files[n]); if(!r.startsWith('OK')) throw new Error(n+' : '+r); any=true; } }
+    catch(e){ if(any){ try{ await api('/api/clean-undo?dir='+encodeURIComponent(MIX.dir)+'&id='+bid+'&txt='+encodeURIComponent(MIX.descriptif),''); }catch(x){} throw new Error((e.message||e)+' (les fichiers déjà écrits ont été remis comme avant)'); } throw e; } }
+  async function refreshUntil(cond){ for(let k=0;k<24;k++){ await sleep(k?600:900); await loadDescriptif(); if(cond()) return true; } return false; }
+
+  /* ----- fenêtre d'avis et bulle avec « Annuler » ----- */
+  function toast(msg,bid){ const old=document.getElementById('phToast'); if(old) old.remove(); const d=document.createElement('div'); d.id='phToast';
+    d.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:100020;background:#14141c;color:#dcdce6;border:1px solid #3a3a48;border-radius:9px;padding:9px 14px;font:13px system-ui,sans-serif;box-shadow:0 8px 28px #000b;display:flex;gap:12px;align-items:center;max-width:90vw';
+    d.innerHTML='<span>'+msg+'</span>'+(bid?'<button class="chip" id="phUndo">Annuler</button>':'')+'<button class="chip" id="phX">×</button>'; document.body.appendChild(d);
+    const close=()=>d.remove(); d.querySelector('#phX').onclick=close; const t=setTimeout(close,14000);
+    if(bid) d.querySelector('#phUndo').onclick=async()=>{ clearTimeout(t); d.querySelector('span').textContent='Annulation…'; const u=await api('/api/clean-undo?dir='+encodeURIComponent(MIX.dir)+'&id='+bid+'&txt='+encodeURIComponent(MIX.descriptif),''); if(u==='ok'){ d.querySelector('span').textContent='Version précédente restaurée : rechargement…'; setTimeout(()=>location.reload(),600); } else d.querySelector('span').textContent='Annulation impossible : '+u; }; }
+
+  /* ----- déplacer le séparateur entre la phase i-1 et la phase i ----- */
+  async function moveBoundary(i,tNew){ if(busy) return; busy=true;
+    try{ const A=PH[i-1], B=PH[i], tOld=B.start; tNew=Math.round(tNew); if(tNew===tOld) return;
+      if(!(tNew>=A.start+1&&tNew<=B.end-1)) throw new Error('chaque phase doit durer au moins 1 s');
+      if(Math.abs(A.end-B.start)>.5) throw new Error('les deux phases ne sont pas collées l’une à l’autre');
+      const bid='phase-move-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={};
+      let txt=await getTxt(MIX.descriptif); const nl=txt.includes('\r\n')?'\r\n':'\n', lines=txt.split(/\r?\n/);
+      const hA=findHdr(lines,A.start), hB=findHdr(lines,B.start); if(hA<0||hB<0) throw new Error('phase introuvable dans le descriptif');
+      const mA=hdrRe.exec(lines[hA]), mB=hdrRe.exec(lines[hB]); lines[hA]=hdrLine(A.start,tNew,mA[5]); lines[hB]=hdrLine(tNew,B.end,mB[5]); files[MIX.descriptif]=lines.join(nl);
+      files['fxmap.js']=fxRename(await getTxt('fxmap.js'),mmss(tOld),mmss(tNew));
+      const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersRenamePh(lj,tOld,tNew);
+      const lp=await getTxt('layers-plan.json',true); if(lp) files['layers-plan.json']=planRename(lp,tOld,tNew);
+      const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)) throw new Error('le nombre de phases changerait, rien n’a été modifié');
+      validate(files); await saveAll(files,bid);
+      /* mémoire de la page : clés de phase et calques automatiques suivent le nouveau début */
+      const ph=FXMAP.phases||{}, k0=mmss(tOld), k1=mmss(tNew); if(ph[k0]!==undefined){ ph[k1]=ph[k0]; delete ph[k0]; }
+      (LAYERS.base||[]).concat(LAYERS.mods||[]).forEach(o=>{ if(o.ph===tOld) o.ph=tNew; }); layersIndex();
+      const ok=await refreshUntil(()=>PH[i]&&PH[i].start===tNew);
+      toast(ok?('Séparateur des phases <b>'+esc(phLab(i-1))+'</b> et <b>'+esc(phLab(i))+'</b> : '+mmss(tOld)+' → <b>'+mmss(tNew)+'</b>. Les events n’ont pas bougé.'):'Séparateur déplacé : recharge la page (F5) pour tout voir à jour.',bid);
+    }catch(e){ toast('Déplacement impossible : '+esc(e.message||e)); } finally{ busy=false; window.phDragState=null; } }
+
+  /* ----- insérer une nouvelle phase en coupant la phase i à l'instant t ----- */
+  async function insertPhase(i,t){ if(busy) return; busy=true;
+    try{ const P=PH[i]; t=Math.round(t); if(!(t>=P.start+1&&t<=P.end-1)) throw new Error('clique au moins 1 s après le début et 1 s avant la fin de la phase');
+      const label=newLabel(i), n0=PH.length, bid='phase-insert-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={};
+      let txt=await getTxt(MIX.descriptif); const nl=txt.includes('\r\n')?'\r\n':'\n', lines=txt.split(/\r?\n/);
+      const h=findHdr(lines,P.start); if(h<0) throw new Error('phase introuvable dans le descriptif'); const m=hdrRe.exec(lines[h]); lines[h]=hdrLine(P.start,t,m[5]);
+      const e=endOfRegion(lines,h+1), block=[hdrLine(t,P.end,' '+(label?'{'+label+'} ':'')+'Nouvelle phase'),'']; if(e>0&&lines[e-1].trim()!=='') block.unshift('');
+      lines.splice(e,0,...block); files[MIX.descriptif]=lines.join(nl);
+      files['fxmap.js']=fxCopy(await getTxt('fxmap.js'),mmss(P.start),mmss(t));
+      let lobj=null, clones=[]; const lj=await getTxt('layers.js',true);
+      if(lj){ const a=lj.indexOf('{'), b=lj.lastIndexOf('}'); lobj=JSON.parse(lj.slice(a,b+1));
+        (lobj.base||[]).forEach(o=>{ if(o.ph===P.start&&(!o.win||o.win.some(w=>w[1]>t))) clones.push(['base',Object.assign(JSON.parse(JSON.stringify(o)),{ ph:t })]); });
+        (lobj.mods||[]).forEach(o=>{ if(o.ph===P.start&&o.t1>t) clones.push(['mods',Object.assign(JSON.parse(JSON.stringify(o)),{ ph:t, id:(o.id||'m')+'_'+t })]); });
+        clones.forEach(([k,o])=>lobj[k].push(o)); files['layers.js']=lj.slice(0,a)+JSON.stringify(lobj)+lj.slice(b+1); }
+      const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)+1) throw new Error('le descriptif obtenu est incohérent, rien n’a été modifié');
+      validate(files); await saveAll(files,bid);
+      const ph=FXMAP.phases||{}, k0=mmss(P.start), k1=mmss(t); if(ph[k0]!==undefined) ph[k1]=JSON.parse(JSON.stringify(ph[k0]));
+      if(lobj){ clones.forEach(([k,o])=>{ (LAYERS[k]=LAYERS[k]||[]).push(o); }); layersIndex(); }
+      const ok=await refreshUntil(()=>PH.length===n0+1);
+      const j=PH.findIndex(p=>p.start===t);
+      toast(ok&&j>=0?('Nouvelle phase <b>'+esc(phLab(j))+'</b> à '+mmss(t)+' : elle garde les effets de la phase '+esc(phLab(i))+', rien ne change à l’image.'):'Phase insérée : recharge la page (F5) pour tout voir à jour.',bid);
+    }catch(e){ toast('Insertion impossible : '+esc(e.message||e)); } finally{ busy=false; } }
+  window.aniInsertPhase=insertPhase; window.aniNewPhaseLabel=newLabel;
+
+  /* ----- poignée : survol, glisser, relâcher ----- */
+  const BAND0=14, BAND1=32, GRAB=6;
+  function boundAt(ev){ const r=tl.getBoundingClientRect(); const cy=(ev.clientY-r.top)*tl.height/r.height; if(cy<BAND0||cy>BAND1||!PH.length) return -1; const px=ev.clientX-r.left;
+    for(let i=1;i<PH.length;i++){ if(Math.abs(PH[i-1].end-PH[i].start)>.5) continue; const x=(PH[i].start-VW0)/(VW1-VW0)*r.width; if(Math.abs(px-x)<=GRAB) return i; } return -1; }
+  window.phBoundAt=boundAt;
+  const timeAt=ev=>{ const r=tl.getBoundingClientRect(); return VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); };
+  let drag=null; window.phDragState=null; window.phHover=-1;
+  tl.addEventListener('pointerdown',ev=>{ if(ev.button!==0||ev.altKey||ev.shiftKey||ev.ctrlKey||ev.metaKey||busy) return; const i=boundAt(ev); if(i<0) return;
+    ev.preventDefault(); ev.stopImmediatePropagation(); try{ tl.setPointerCapture(ev.pointerId); }catch(e){} drag={ i, t0:PH[i].start, moved:false, x0:ev.clientX }; window.phDragState={ i, t:PH[i].start, t0:PH[i].start }; },true);
+  tl.addEventListener('pointermove',ev=>{ if(!drag){ const i=boundAt(ev); window.phHover=i; return; } ev.stopImmediatePropagation();
+    if(!drag.moved&&Math.abs(ev.clientX-drag.x0)<3) return; drag.moved=true; const i=drag.i; let t=Math.round(timeAt(ev)); t=Math.max(PH[i-1].start+1,Math.min(PH[i].end-1,t)); window.phDragState={ i, t, t0:drag.t0 }; tl.style.cursor='col-resize'; },true);
+  const endDrag=ev=>{ if(!drag) return; if(ev.stopImmediatePropagation) ev.stopImmediatePropagation(); const d=drag, s=window.phDragState; drag=null; if(d.moved&&s&&s.t!==d.t0){ moveBoundary(d.i,s.t); } else window.phDragState=null; };
+  tl.addEventListener('pointerup',endDrag,true); tl.addEventListener('pointercancel',()=>{ drag=null; window.phDragState=null; },true);
+  addEventListener('keydown',ev=>{ if(ev.key==='Escape'&&drag){ drag=null; window.phDragState=null; } });
+  tl.addEventListener('pointerleave',()=>{ window.phHover=-1; });
 })();
 
 /* clic sur « PHASE X » (gros titre) : même menu que sur la barre colorée ; le titre secondaire n'a pas ce menu */
@@ -2713,7 +2830,7 @@ sync3UI();
 function selfCheck(){ const pb=[]; try{
   const names=new Set(); Object.values(FXMAP.phases||{}).forEach(p=>(p.fx||[]).forEach(f=>names.add(f.n))); Object.values(FXMAP.events||{}).forEach(e=>(Array.isArray(e.fx)?e.fx:[e.fx]).forEach(f=>names.add(f.n))); (EV||[]).forEach(e=>(e.fx||[]).forEach(f=>names.add(f.n)));
   [...names].filter(n=>!FX[n]).forEach(n=>pb.push('Effet « '+n+' » appelé par le mix mais absent de l\'outil (ignoré).'));
-  PH.forEach((p,i)=>{ if(i>0&&Math.abs(PH[i-1].end-p.start)>.01) pb.push('Phase '+(i+1)+' : trou ou chevauchement avec la précédente.'); if(!(p.end>p.start)) pb.push('Phase '+(i+1)+' : durée nulle.'); });
+  PH.forEach((p,i)=>{ if(i>0&&Math.abs(PH[i-1].end-p.start)>.01) pb.push('Phase '+phLab(i)+' : trou ou chevauchement avec la précédente.'); if(!(p.end>p.start)) pb.push('Phase '+phLab(i)+' : durée nulle.'); });
   if(PH.length&&Math.abs(PH[PH.length-1].end-DUR)>3) pb.push('La dernière phase finit à '+Math.round(PH[PH.length-1].end)+' s alors que l\'analyse dure '+Math.round(DUR)+' s.');
   const base=EV.filter(e=>!e.isDup&&!e.isLib), keys=new Set(base.map(e=>e.k)); Object.keys(FXMAP.events||{}).forEach(k=>{ if(!keys.has(k)&&!(EVT.__removed||[]).includes(k)) pb.push('Event « '+k+' » réglé dans fxmap.js mais absent du descriptif.'); });
   base.forEach(e=>{ if(!(FXMAP.events||{})[e.k]) pb.push('Event « '+e.k+' » décrit dans le descriptif mais sans réglage dans fxmap.js.'); });
@@ -2798,7 +2915,7 @@ function setJournalChips(act,p,t){
   [['base',base],['mod',mod],['evt',evt]].forEach(([l,arr])=>{ const rc=rows[l]; rc.textContent='';
     arr.forEach(x=>{ const c=document.createElement('span'); const soloOff=SOLO&&!(SOLO.id===x.id||(SOLO.layer==='mod'&&x.layer==='base'&&x.name===SOLO.link)); c.className='evchip '+x.layer+((x.off||soloOff)?' off':'')+(x.auto?' auto':'')+(SOLO&&SOLO.id===x.id?' solo':''); c.style.color=x.color; c.textContent=(x.layer==='mod'?'\u21b3 ':'')+x.name; c._d=(x.layer==='mod'&&x.link?'Chaîné à « '+x.link+' »\n':'')+x.desc; c.dataset.name=x.name; c.dataset.layer=x.layer;
       const pr=document.createElement('b'); pr.className='chipP'; pr.textContent='\u270e'; pr.title='Prompter : préremplit le prompteur pour modifier cet effet';
-      pr.addEventListener('click',ev=>{ ev.stopPropagation(); const pIn=document.getElementById('promptIn'); if(!pIn) return; const ctxt='['+x.name+' · '+phTxt(x)+' · phase '+((x.ev?phaseAt(x.ev.on):x.pi)+1)+'] '; pIn.value=ctxt+'Change cet effet de la manière suivante : '; pIn.dispatchEvent(new Event('input',{bubbles:true})); pIn.focus(); pIn.setSelectionRange(pIn.value.length,pIn.value.length); }); c.appendChild(pr);
+      pr.addEventListener('click',ev=>{ ev.stopPropagation(); const pIn=document.getElementById('promptIn'); if(!pIn) return; const ctxt='['+x.name+' · '+phTxt(x)+' · phase '+phLab(x.ev?phaseAt(x.ev.on):x.pi)+'] '; pIn.value=ctxt+'Change cet effet de la manière suivante : '; pIn.dispatchEvent(new Event('input',{bubbles:true})); pIn.focus(); pIn.setSelectionRange(pIn.value.length,pIn.value.length); }); c.appendChild(pr);
       if(x.canOff){ const xb=document.createElement('b'); xb.className='chipX'; xb.textContent='\u23fb'; xb.title=x.off?'Réactiver cet élément (ajouté automatiquement)':'Désactiver cet élément (ajouté automatiquement)'; xb.addEventListener('click',ev=>{ ev.stopPropagation(); if(OFFSET.has(x.id)) OFFSET.delete(x.id); else OFFSET.add(x.id); saveOff(); box._k=''; }); c.appendChild(xb); }
       c.addEventListener('mouseenter',ev=>{ showTip(ev); const bx=document.getElementById('evChips'); if(x.layer==='mod'&&x.link) bx.querySelectorAll('.evchip.base').forEach(b=>b.classList.toggle('hl',b.dataset.name===x.link)); else if(x.layer==='base') bx.querySelectorAll('.evchip.mod').forEach(m=>{ const mm=mod.find(z=>z.name===m.dataset.name); m.classList.toggle('hl',!!mm&&mm.link===x.name); }); });
       c.addEventListener('mousemove',moveTip); c.addEventListener('mouseleave',()=>{ hideTip(); document.querySelectorAll('#evChips .hl').forEach(h=>h.classList.remove('hl')); });
@@ -2809,7 +2926,7 @@ let shownPhase=-1, shownSub=null, shownEv=null;
 function updateText(t){
   if(!PH.length || editing) return; const i=phaseAt(t), p=PH[i];
   if(i!==shownPhase){ shownPhase=i;
-    document.getElementById('phMixTxt').innerHTML=`PHASE ${i+1}<span class="phTim">\u00a0\u00a0\u00a0\u00a0${mmss(p.start)} => ${mmss(p.end)}</span>`; document.getElementById('phTime').style.color=phaseColor(p); document.getElementById('phText').style.color=phaseColor(p);
+    document.getElementById('phMixTxt').innerHTML=`PHASE ${phLab(i)}<span class="phTim">\u00a0\u00a0\u00a0\u00a0${mmss(p.start)} => ${mmss(p.end)}</span>`; document.getElementById('phTime').style.color=phaseColor(p); document.getElementById('phText').style.color=phaseColor(p);
     
     document.getElementById('phTech').textContent=p.tech; renderTechView(p.tech); document.getElementById('phText').textContent=p.title; document.getElementById('phSon').textContent=p.audio; shownSub=null; cleanRefresh(); }
 }
@@ -2838,7 +2955,7 @@ function drawTL(t){
   const dm0=defaultMode(); if(dm0){ const g0=X(0), g1=X(typeof DUR==='number'?DUR:3000), gr=tctx.createLinearGradient(g0,0,Math.max(g0+1,g1),0); DEF_STOPS.forEach((c,k)=>gr.addColorStop(k/(DEF_STOPS.length-1),'rgb('+Math.round(c[0]*255)+','+Math.round(c[1]*255)+','+Math.round(c[2]*255)+')')); tctx.fillStyle=gr; tctx.fillRect(Math.max(0,g0),18,Math.min(w,g1)-Math.max(0,g0),12); }   /* mode par défaut : dégradé de la roue chromatique */
   PH.forEach((p,i)=>{ if(dm0) return; const x0=X(p.start),x1=X(p.end), mk=!!(window.PHMARKED&&window.PHMARKED.has("p"+String(Math.round(p.start)).padStart(5,"0"))); tctx.fillStyle=mk?window.__stripe:barColor(p); tctx.globalAlpha=mk?1:(LAYER_ON.base?.7:.14); if(!mk&&TIMECOL){ tctx.fillStyle=timeBandGradient(x0,x1-1,p.start,p.end); } tctx.fillRect(x0,18,x1-x0-1,12); tctx.globalAlpha=.10; tctx.fillRect(x0,top,x1-x0-1,base-top); tctx.globalAlpha=1;
     if(i===phaseAt(t)){ tctx.strokeStyle='#fff'; tctx.globalAlpha=.8; tctx.strokeRect(x0+.5,18.5,x1-x0-2,11); tctx.globalAlpha=1; }
-    if(Math.min(x1,w)-Math.max(x0,0)>26){ tctx.font='bold 13px system-ui'; tctx.textAlign='left'; if(mk){ tctx.lineWidth=3; tctx.strokeStyle='#b3150f'; tctx.strokeText(String(i+1),Math.max(x0,0)+4,14); tctx.fillStyle='#ffe14a'; } else tctx.fillStyle='#fff'; tctx.fillText(String(i+1),Math.max(x0,0)+4,14); } });
+    if(Math.min(x1,w)-Math.max(x0,0)>26){ tctx.font='bold 13px system-ui'; tctx.textAlign='left'; if(mk){ tctx.lineWidth=3; tctx.strokeStyle='#b3150f'; tctx.strokeText(phLab(i),Math.max(x0,0)+4,14); tctx.fillStyle='#ffe14a'; } else tctx.fillStyle='#fff'; tctx.fillText(phLab(i),Math.max(x0,0)+4,14); } });
   if(selFx){ const q=selFx.range, xa=Math.max(0,X(q[0])), xb=Math.min(w,X(q[1])); if(xb>xa){ tctx.globalAlpha=.2; tctx.fillStyle=selFx.color; tctx.fillRect(xa,top,xb-xa,base-top); tctx.globalAlpha=.95; tctx.fillRect(xa,top,xb-xa,2); tctx.fillRect(xa,top,2,base-top); tctx.fillRect(xb-2,top,2,base-top); tctx.globalAlpha=1; tctx.font='bold 11px system-ui'; tctx.textAlign='left'; tctx.fillStyle='#0f0f16cc'; const tw2=tctx.measureText(selFx.name).width; tctx.fillRect(xa+4,top+4,tw2+8,15); tctx.fillStyle=selFx.color; tctx.fillText(selFx.name,xa+8,top+15); } }
   if(LAYER_ON.mod) PH.forEach(p=>{ const ms=p.fx.filter(f=>f.layer==='mod'); ms.forEach((f,k)=>{ const x0=X(p.start),x1=X(p.end); if(x1<0||x0>w) return; tctx.fillStyle=fxColor(f,p); tctx.globalAlpha=.9; tctx.fillRect(Math.max(0,x0),31+k*3,Math.min(w,x1)-Math.max(0,x0)-1,2); tctx.globalAlpha=1; }); });   /* bande fine sous la barre des phases : anim 2D layer chaînées */
   if(stemAny()&&curve.s){   /* pistes superposées en transparence : synthés (bleu), basse (violet), batterie (orange), et par-dessus les KICKS en jaune clair, bien plus opaques */
@@ -2858,6 +2975,9 @@ function drawTL(t){
     if(e.span&&selEv===e){ const xe=X(e.on+e.span), gy2=base+4; tctx.beginPath(); tctx.roundRect?tctx.roundRect(xe-4,gy2,8,11,3):tctx.rect(xe-4,gy2,8,11); tctx.fillStyle=(resizeEv===e)?'#ffffff':'#7dffc0'; tctx.fill(); tctx.fillStyle='#0f0f16'; tctx.fillRect(xe-1,gy2+2,2,7); }   /* poignée de FIN : étire / raccourcit l'event */
     tctx.font='bold 10px system-ui'; tctx.textBaseline='alphabetic'; const lb=((window.FXMAP&&FXMAP.eventLabels&&FXMAP.eventLabels[e.name])||e.name)+(dragEv===e?'  '+Math.floor(e.on/60)+':'+(e.on%60).toFixed(2).padStart(5,'0'):''), tw=tctx.measureText(lb).width, lx=Math.min(Math.max(x,tw/2+3),w-tw/2-3);
     const lr=lbRow.get(e)||{r:0,lx:lx}, ry=base+18+lr.r*13, lx2=lr.lx; tctx.fillStyle='#0f0f16cc'; tctx.fillRect(lx2-tw/2-2,ry,tw+4,12); tctx.fillStyle=sel?'#34e08a':ecol; tctx.textAlign='center'; tctx.fillText(lb,lx2,ry+10); lbRects.push({e,x0:lx2-tw/2-2,x1:lx2+tw/2+2,y0:ry,y1:ry+12});   /* rangée 0 juste sous la tirette ; rectangle du nom mémorisé : un clic dessus sélectionne l'event */ tctx.textAlign='left'; });
+  { const hv=window.phHover, ds=window.phDragState; if(PH.length&&((hv>0&&PH[hv])||ds)){ const idx=ds?ds.i:hv, tx=ds?ds.t:PH[idx].start, x=X(tx); tctx.save(); if(ds&&ds.t!==ds.t0){ tctx.fillStyle='#ffffff55'; tctx.fillRect(Math.round(X(ds.t0)),14,1,base-14); }
+    tctx.fillStyle='#fff'; tctx.globalAlpha=ds?1:.85; tctx.beginPath(); if(tctx.roundRect) tctx.roundRect(x-3,15,6,17,2); else tctx.rect(x-3,15,6,17); tctx.fill();   /* poignée du séparateur (glisser pour déplacer la limite des deux phases) */
+    if(ds){ tctx.fillRect(Math.round(x),32,1,base-32); tctx.font='bold 11px system-ui'; tctx.textAlign='center'; tctx.globalAlpha=.85; tctx.fillStyle='#0f0f16'; tctx.fillRect(x-22,1,44,13); tctx.globalAlpha=1; tctx.fillStyle='#fff'; tctx.fillText(mmss(ds.t),x,12); } tctx.restore(); } }
   tctx.fillStyle='#ff3b30'; tctx.fillRect(X(t)-1,0,2,h);
 }
 function seekFromEvent(ev){ const r=tl.getBoundingClientRect(); au.currentTime=VW0+clamp((ev.clientX-r.left)/r.width)*(VW1-VW0); }
@@ -2890,14 +3010,14 @@ function evEndNear(ev){ const e=selEv; if(!phaseView||!e||!e.span||EV.indexOf(e)
 function evRemove(e){ const i=EV.indexOf(e); if(i<0) return; if(!e.isDup){ EVT.__removed=(EVT.__removed||[]).concat(e.k); EVREM.push(e); } EV.splice(i,1); if(selEv===e) selEv=null; saveEvt(); }   /* copie : supprimée ; event d'origine : caché (EVT.__removed) mais gardé comme modèle dans la banque */
 addEventListener('keydown',ev=>{ if((ev.key==='Delete'||ev.key==='Backspace')&&selEv&&!ev.ctrlKey&&!ev.metaKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')&&!(document.activeElement&&document.activeElement.isContentEditable)){ ev.preventDefault(); evRemove(selEv); } });
 function saveEvt(){ const o={}, cats=EVT.__cats, sp={}, rem=EVT.__removed; EV.forEach(e=>{ if(e.isDup) return; if(e.on!==e.t||EVT[e.k]!==undefined) o[e.k]=e.on; if(e.span&&e.span0&&Math.abs(e.span-e.span0)>.001) sp[e.k]=+e.span.toFixed(2); }); if(Object.keys(sp).length) o.__spans=sp; const dups=EV.filter(e=>e.isDup&&!e.auto).map(e=>{ const o2={k:e.k,on:e.on,span:e.span}; if(e.ov) o2.ov=e.ov; return o2; }); if(dups.length) o.__dups=dups; if(cats&&Object.keys(cats).length) o.__cats=cats; if(rem&&rem.length) o.__removed=rem; EVT=o; fetch('/api/event-time?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(o)}).catch(()=>{}); if(eventView) eventBankRefresh(); }
-tl.addEventListener('pointerdown',ev=>{ { const r0=tl.getBoundingClientRect(), cy0=(ev.clientY-r0.top)*tl.height/r0.height; if(ev.button===0&&cy0>=14&&cy0<=32&&!ev.altKey&&!ev.shiftKey&&window.openPhaseMenu){ ev.preventDefault(); window.openPhaseMenu(ev,phaseAt(VW0+clamp((ev.clientX-r0.left)/r0.width)*(VW1-VW0))); return; } }   /* clic sur la barre colorée d'une phase : menu « updater phase X » */
+tl.addEventListener('pointerdown',ev=>{ { const r0=tl.getBoundingClientRect(), cy0=(ev.clientY-r0.top)*tl.height/r0.height; if(ev.button===0&&cy0>=14&&cy0<=32&&!ev.altKey&&!ev.shiftKey&&window.openPhaseMenu){ ev.preventDefault(); const tt=VW0+clamp((ev.clientX-r0.left)/r0.width)*(VW1-VW0); window.openPhaseMenu(ev,phaseAt(tt),tt); return; } }   /* clic sur la barre colorée d'une phase : menu « updater phase X » */
   const e=evNear(ev), ee=evEndNear(ev); try{ tl.setPointerCapture(ev.pointerId); }catch(_){}
   if(phaseView){ const rr=tl.getBoundingClientRect(), cx=(ev.clientX-rr.left)*tl.width/rr.width, cy=(ev.clientY-rr.top)*tl.height/rr.height, hit=lbRects.slice().reverse().find(q=>cx>=q.x0&&cx<=q.x1&&cy>=q.y0&&cy<=q.y1); if(hit){ if(ev.altKey){ ev.preventDefault(); evRemove(hit.e); } else selEv=hit.e; return; } }   /* clic sur le NOM d'un event : le sélectionne (Alt+clic : le supprime) */
   if(e&&ev.altKey){ ev.preventDefault(); evRemove(e); return; }   /* Alt+clic sur la tirette : supprime l'event (copie : supprimée ; event d'origine : caché) */
   if(ee){ resizeEv=ee; return; }   /* poignée de fin de l'event sélectionné : étirement */
   if(e){ selEv=e; if(ev.shiftKey){ const c=Object.assign({},e,{ isDup:true, fx:e.fx.map(f=>Object.assign({},f)) }); EV.push(c); selEv=c; dragEv=c; dragX0=ev.clientX; dragMoved=true; return; }   /* Maj+clic : duplique l'event et le laisse glisser à sa nouvelle place */
     dragEv=e; dragX0=ev.clientX; dragMoved=false; return; }
-  selEv=null; selFx=null; dragging=true; seekFromEvent(ev); });tl.addEventListener('pointermove',ev=>{ if(resizeEv){ const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); evSetSpan(resizeEv,Math.max(.2,Math.min(DUR-resizeEv.on,Math.round((tt-resizeEv.on)*20)/20))); return; } if(dragEv){ if(!dragMoved&&Math.abs(ev.clientX-dragX0)<4) return; dragMoved=true; const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); dragEv.on=Math.round(tt*20)/20; dragEv.fx.forEach(f=>f.t0=dragEv.on); return; } if(dragging){ seekFromEvent(ev); return; } tl.style.cursor=(evNear(ev)||evEndNear(ev))?'ew-resize':'default'; });
+  selEv=null; selFx=null; dragging=true; seekFromEvent(ev); });tl.addEventListener('pointermove',ev=>{ if(resizeEv){ const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); evSetSpan(resizeEv,Math.max(.2,Math.min(DUR-resizeEv.on,Math.round((tt-resizeEv.on)*20)/20))); return; } if(dragEv){ if(!dragMoved&&Math.abs(ev.clientX-dragX0)<4) return; dragMoved=true; const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); dragEv.on=Math.round(tt*20)/20; dragEv.fx.forEach(f=>f.t0=dragEv.on); return; } if(dragging){ seekFromEvent(ev); return; } tl.style.cursor=(evNear(ev)||evEndNear(ev))?'ew-resize':((window.phBoundAt&&window.phBoundAt(ev)>=0)?'col-resize':'default'); });
 tl.addEventListener('pointerup',()=>{ dragging=false; if(dragEv){ const mv=dragMoved; dragEv=null; if(mv) saveEvt(); } if(resizeEv){ resizeEv=null; saveEvt(); } });
 
 /* ---------- Contrôles ---------- */
@@ -2979,7 +3099,7 @@ pIn.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); pI
 /* vue affichée quand le prompt est validé : simple CONTEXTE pour l'IA, le prompt n'agit pas forcément sur la fenêtre visible */
 function promptView(){ try{ const v=cineOn?'Cinematic (fond '+CINE.bg+')':(geoView?'GéoLists':(view3d?'3D (caméra '+cam3+')':'2D')); return v+' · onglet '+(eventView?'Event Bank':'Descriptif')+(phaseView?' · Vue Phase':''); }catch(e){ return ''; } }
 function sendPrompt(){ const text=pIn.value.trim(); if(!text) return; const ph=PH[phaseAt(au.currentTime)]; if(!ph) return;
-  const item={ mix:MIX.slug, id:Date.now(), ts:new Date().toISOString(), phaseStart:ph.start, phaseEnd:ph.end, phaseTitle:ph.title, t:Math.round(au.currentTime*10)/10, view:promptView(), text };
+  const item={ mix:MIX.slug, id:Date.now(), ts:new Date().toISOString(), phaseStart:ph.start, phaseEnd:ph.end, phaseTitle:ph.title, phaseNum:ph.num, t:Math.round(au.currentTime*10)/10, view:promptView(), text };
   pState.textContent='envoi…'; pState.className='save';
   fetch('/api/prompt?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(item)}).then(r=>r.text()).then(res=>{
     if(res==='ok'){ pIn.value=''; try{ localStorage.removeItem(draftKey); }catch(e){} pState.textContent='✓ envoyé — Claude met à jour l\'effet'; pState.className='save ok'; setTimeout(()=>{ pState.textContent=''; },4000); }
@@ -4800,7 +4920,7 @@ function cleanMeasure(i){ const p=PH[i], fam=h=>h<20||h>=345?'rouge':h<42?'orang
   for(const u of [.2,.5,.8]){ const t=p.start+u*(p.end-p.start), f=feat(t), act=activeFx(t,i); buf.fill(0); GAIN=1; GNOIR=1; HOLEKEEP=false; NOIRKEEP=false; if(slowKeep.length!==LED.length) slowKeep=new Uint8Array(LED.length); else slowKeep.fill(0); if(gradeSkip.length!==LED.length) gradeSkip=new Uint8Array(LED.length); else gradeSkip.fill(0); runFx(t,act,f); { const gc=gradeAt(t); if(gc<.999) applyGrade(gc); } nfx.push(act.filter(a=>a.w>.05).length);
     for(let id=0;id<LED.length;id++){ const r=buf[3*id]*GAIN*GNOIR,g=buf[3*id+1]*GAIN*GNOIR,b=buf[3*id+2]*GAIN*GNOIR, mx=Math.max(r,g,b), mn=Math.min(r,g,b); if(mx<.08) continue; tot++; if(mx>.95) sat++; const d=mx-mn; if(d<.06){ agg['neutre']=(agg['neutre']||0)+1; continue; } let h=mx===r?((g-b)/d+(g<b?6:0)):mx===g?((b-r)/d+2):((r-g)/d+4); h*=60; const k=fam(h); agg[k]=(agg[k]||0)+1; } }
   const fams={}; Object.keys(agg).forEach(k=>{ fams[k]=Math.round(100*agg[k]/Math.max(1,tot)); }); return { phase:i+1, familles:fams, saturees_pct:Math.round(100*sat/Math.max(1,tot)), effets_simultanes:nfx, effets:p.fx.map(x=>x.n), events:EV.filter(e=>e.on>=p.start&&e.on<p.end).map(e=>e.name+'@'+e.on.toFixed(1)) }; }
-function cleanPost(kind,text,extra){ const ph=PH[phaseAt(au.currentTime)]; if(!ph) return Promise.resolve('no phase'); const item=Object.assign({ mix:MIX.slug, id:Date.now(), ts:new Date().toISOString(), phaseStart:ph.start, phaseEnd:ph.end, phaseTitle:ph.title, t:Math.round(au.currentTime*10)/10, kind, text }, extra||{});
+function cleanPost(kind,text,extra){ const ph=PH[phaseAt(au.currentTime)]; if(!ph) return Promise.resolve('no phase'); const item=Object.assign({ mix:MIX.slug, id:Date.now(), ts:new Date().toISOString(), phaseStart:ph.start, phaseEnd:ph.end, phaseTitle:ph.title, phaseNum:ph.num, t:Math.round(au.currentTime*10)/10, kind, text }, extra||{});
   return fetch('/api/prompt?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(item)}).then(r=>r.text()); }
 function cleanSetReport(ph,rep){ return fetch('/api/clean-report?dir='+encodeURIComponent(MIX.dir)+'&phase='+ph,{method:'POST',body:JSON.stringify(rep)}).then(r=>r.text()); }
 let _clBusy=false;

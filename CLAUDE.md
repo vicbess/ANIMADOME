@@ -60,7 +60,7 @@ Page : <http://localhost:8765/show.html>. PowerShell **5.1** : pas de `&&`, pas 
 | `dome-preview/show.html` | Page générée : `powershell -ExecutionPolicy Bypass -File dome-preview\build.ps1` après chaque modification du template. |
 | `dome-preview/dome-geometry.json` | Plan du dôme (sommets, barres, couleur = longueur). |
 | `mixes/<mix>/mix.json` | Nom du mix, fichier audio, nom du descriptif. |
-| `mixes/<mix>/descriptif-<mix>.txt` | Le scénario écrit : phases `[mm:ss => mm:ss] Titre`, texte technique en gras (`**…**`), son en italique (`_…_`), events `*mm:ss*` suivis de leur texte. Un event invoqué par son nom : `Nom : texte`. |
+| `mixes/<mix>/descriptif-<mix>.txt` | Le scénario écrit : phases `[mm:ss => mm:ss] Titre` (ou `[mm:ss => mm:ss] {35b} Titre` : numéro imposé d'une phase insérée ; la page affiche ce numéro, les outils Python gardent le rang ; les séparateurs de phases se déplacent à la souris sur la timeline, voir `moteur-effets.md`), texte technique en gras (`**…**`), son en italique (`_…_`), events `*mm:ss*` suivis de leur texte. Un event invoqué par son nom : `Nom : texte`. |
 | `mixes/<mix>/fxmap.js` | Réglages techniques : `phases` (effets continus par phase, clé = début `mm:ss`), `events` (une ligne par event, clé = `mm:ss`), `eventTypes` (descriptions génériques de la banque), `eventCategory`, `eventLib`… |
 | `mixes/<mix>/events-timing.json` | Positions, durées, copies d'events posés sur la timeline. **Géré par la page** (voir règles). |
 | `mixes/<mix>/stems.js beats.js features.js gut.js` | Analyse du son (calculée, ne pas éditer à la main) : kicks / frappes de la batterie séparée, temps (beat_this), stems, énergie. `analysis2.js` (local, ignoré par Git) garde les départs de sons de chaque piste ; `analysis2.report.md` est le bilan par phase à relire avec le descriptif. Tout est lancé par le bouton **Select Audio files** via `tools/run-analysis.ps1` (`analyze-v2.py`, `apply-analysis-v2.py` ; outils vérifiés par `tools/check-analysis.ps1`). |
@@ -84,6 +84,7 @@ Les boutons « Éditer la description » et « Nettoyer l'anim de la phase » en
 - **Ajouter / déplacer un event sur la timeline** : passe par la page (variables `EV`, `evLibEvent`, puis `saveEvt()` depuis la console du navigateur), **jamais en éditant `events-timing.json` pendant que la page est ouverte** (elle le réécrit).
 - **Noms d'animations** (effets de base, anims secondaires, events) : courts, **12 caractères au plus si possible, sans espace** (ex. `BattementDnB` et non « Battement DnB »), pour ne pas déborder dans le journal.
 - Un effet ajouté dans `FX` doit rester léger (viser moins de 2 ms par image, à mesurer) et fonctionner pour 4 à 60 LEDs par barre.
+- **Phases** : une phase ne se supprime pas et ne change pas de rang ; on déplace la limite de deux phases (poignée sur la timeline) ou on en insère une (clic sur la barre colorée) : les events ne bougent jamais, les numéros existants ne changent jamais (35 → 35b → 35b1, sauf après la dernière phase : 31).
 - Phases : ≤ 3 familles de couleurs par phase sauf intention contraire ; ne supprime jamais en silence ce que l'utilisateur a demandé.
 - La vue 2D est la référence exacte (futur export) ; la vue 3D est une visualisation, des approximations y sont acceptables.
 

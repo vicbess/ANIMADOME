@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.0 — 2026-11-22
+
+- Phases : poignée sur la limite de deux phases (barre colorée de la timeline) pour changer leur durée à la souris. Descriptif, fxmap.js et calques automatiques suivent ; les events ne bougent pas ; impossible de supprimer ou de réordonner une phase ; bulle « Annuler ».
+- Phases : clic sur la barre colorée -> « Insert new phase at mm:ss » coupe la phase cliquée en deux ; la nouvelle phase garde les effets de l'ancienne (rien ne change à l'image). Numérotation sans décalage : 35 -> 35b -> 35b1... (31 après la dernière phase). Numéro imposé écrit {35b} dans le descriptif.
+- Update phase : si le timing de la phase publiée a changé ou si une phase a été insérée à cet endroit, un avertissement demande confirmation (action annulable) ; ta phase garde ses bornes et son numéro. Les phases publiées portent leur numéro.
+- Menu de la barre des phases : s'ouvre au-dessus du clic quand il manque de la place en bas.
+
 ## v2.4.0 — 2026-11-22
 
 - Enregistrement Cinematic dans une fenêtre dédiée (autre processus) : l'outil reste fluide pendant l'enregistrement, la page principale suit l'avancement et peut être rechargée. La vue Cinematic (bouton grisé) est inaccessible pendant ce temps. À la fin, une fenêtre propose d'ouvrir le dossier de la vidéo.
