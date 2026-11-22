@@ -7,6 +7,7 @@
 #   **texte**                      partie TECHNIQUE (LEDs, barres, directions, intensité) -> gras, affichée en premier
 #   texte normal                   partie DESCRIPTIVE (environnement, cinématique)
 #   _texte_                        partie SON (analyse audio) -> italique, affichée en dernier
+#   // Phases supprimées (numéros réservés) : 31, 3b   numéros des phases supprimées : jamais réutilisés
 #   **CHAPITRE [mm:ss]**           chapitre principal (chronologie globale, non affiché dans l'interface)
 #   Tout ce qui suit la ligne "À PARTIR D'ICI : PROPOSITIONS" est marqué "proposition".
 param([string]$In = (Join-Path $PSScriptRoot 'descriptif-pyrobeats.txt'),
@@ -16,11 +17,12 @@ function ToSec([string]$s) { $p = $s.Split(':'); return [int]$p[0]*60 + [int]$p[
 $lines = [System.IO.File]::ReadAllLines($In, [System.Text.Encoding]::UTF8)
 $phases = New-Object System.Collections.Generic.List[object]
 $events = New-Object System.Collections.Generic.List[object]
-$cur = $null; $lastEv = $null; $prov = $false; $inChapter = $false; $chapters = New-Object System.Collections.Generic.List[object]; $curCh = $null
+$deleted = New-Object System.Collections.Generic.List[string]; $cur = $null; $lastEv = $null; $prov = $false; $inChapter = $false; $chapters = New-Object System.Collections.Generic.List[object]; $curCh = $null
 
 foreach ($raw in $lines) {
   $line = $raw.TrimEnd()
   if ($line -match '^Questions') { break }
+  if ($line -match '^//\s*Phases supprim[^:]*:\s*(.*)$') { foreach ($x in ($Matches[1] -split '[,\s]+')) { if ($x) { $deleted.Add($x) } }; continue }   # numéros des phases supprimées (restent réservés)
   if ($line -match '^.{1,3} PARTIR D.ICI' -and $line -match 'PROPOSITIONS') { $prov = $true; continue }
   if ($line -match '^=+\s*$') { continue }
   if ($line -match '^\*\*CHAPITRE\s*\[(\d{1,2}:\d{2})\]\*\*\s*(.*)$') { $curCh = [pscustomobject]@{ start = ToSec $Matches[1]; text = $Matches[2].Trim() }; $chapters.Add($curCh); $inChapter = $true; $lastEv = $null; continue }
@@ -46,7 +48,7 @@ foreach ($raw in $lines) {
 $dur = if ($phases.Count) { ($phases | ForEach-Object { $_.end } | Measure-Object -Maximum).Maximum } else { 0 }
 foreach ($ph in $phases) { $ph.sub = @($ph.sub.ToArray()) }
 $evSorted = @($events.ToArray() | Sort-Object -Property t)
-$obj = [pscustomobject]@{ duration = $dur; phases = @($phases.ToArray()); events = $evSorted; chapters = @($chapters.ToArray()) }
+$obj = [pscustomobject]@{ duration = $dur; phases = @($phases.ToArray()); events = $evSorted; chapters = @($chapters.ToArray()); deleted = @($deleted.ToArray()) }
 $json = $obj | ConvertTo-Json -Depth 6
 [System.IO.File]::WriteAllText($Out, $json, (New-Object System.Text.UTF8Encoding($false)))
 "descriptif.json : $($phases.Count) phases, $($events.Count) évènements"

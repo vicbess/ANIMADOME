@@ -259,11 +259,12 @@ public static class Srv {
     name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
     if (!okName) return "KO fichier refusé";
     if (!Regex.IsMatch(backup ?? "", @"^[A-Za-z0-9_-]{3,60}$")) return "KO identifiant de sauvegarde invalide";
-    if (body == null || body.Length < 2 || body.Length > 3000000) return "KO contenu invalide";
+    if (body == null || body.Length < 2) return "KO contenu vide pour " + name;
+    if (body.Length > 3000000) return "KO contenu trop long pour " + name + " (" + body.Length + " caractères)";
     if (name == "events-timing.json" && !body.TrimStart().StartsWith("{")) return "KO contenu invalide";
     if (name == "fxmap.js" && !body.Contains("window.FXMAP")) return "KO contenu invalide";
-    if (name == "layers.js" && !body.TrimStart().StartsWith("window.LAYERS")) return "KO contenu invalide";
-    if (name == "layers-plan.json" && !body.TrimStart().StartsWith("{")) return "KO contenu invalide";
+    if (name == "layers.js" && body.IndexOf("window.LAYERS", StringComparison.Ordinal) < 0) return "KO layers.js ne contient pas window.LAYERS (début reçu : " + body.Substring(0, Math.Min(40, body.Length)).Replace("\n", " ") + ")";
+    if (name == "layers-plan.json" && !body.TrimStart().StartsWith("{")) return "KO layers-plan.json ne commence pas par {";
     lock (Lock) {
       string md = Path.GetFullPath(Path.Combine(root, "mixes", mix)); if (!md.StartsWith(root) || !Directory.Exists(md)) return "KO mix introuvable";
       string target = Path.Combine(md, name), bk = Path.Combine(md, "clean", "backups", backup); Directory.CreateDirectory(bk);

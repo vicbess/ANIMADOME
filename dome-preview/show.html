@@ -712,6 +712,35 @@ let _basP=null; function basPools(){ if(_basP) return _basP; const used=new Set(
     if(best<0) break; used.add(best); out.push({ v:best, x:V0[best][0], y:V0[best][1], cond:[walkPath(best,+1,3,7,900+k*2),walkPath(best,+1,3,7,901+k*2)] }); }
   return _basP=out; }
 function applyGain(){ if(POST.length){ const q=POST; POST=[]; for(const fn of q) fn(); } const fr=GFREE_ON&&GFREE.length===LED.length; GFREE_ON=false; const gm=GAIN*GNOIR; if(gm>=.9999) return; const H=HOLEKEEP&&holeInfo(); for(let id=0;id<LED.length;id++){ let g=(H&&H.mask[id])?GAIN:(NOIRKEEP&&slowKeep[id]?GAIN:gm); if(fr&&GFREE[id]>0) g+=(GNOIR-g)*GFREE[id]; buf[3*id]*=g; buf[3*id+1]*=g; buf[3*id+2]*=g; } }   // gain global de luminance (multiplicatif, appliqué après tous les effets) : teinte et saturation inchangées
+/* ===== SYLVASONIC (mix forêt tropicale) : aides communes des effets oiseaux et forêt vierge (Ramage, Plumage, Envol, CriAra, Feuillage, Lianes, Lucioles, Grenouilles, Floraison) ===== */
+/* Groupes d espèces (couleurs hex), rangés du chant le plus grave au plus aigu : un chant est attribué à une espèce par sa brillance (aigus moins médiums) ; chaque espèce occupe un secteur fixe du dôme (son « territoire »). */
+const SYL_SETS={ aube:['#00A896','#02C39A','#FF007F'], solaire:['#E60026','#FF5400','#FFD60A'], clairiere:['#3A0CA3','#02C39A','#FFB703'], nuit:['#7209B7','#4CC9F0','#CAF0F8'],
+  tous:['#E60026','#FF5400','#FFB703','#FFD60A','#02C39A','#00A896','#2D6CDF','#7209B7','#FF007F','#CAF0F8'], grenouille:['#02C39A','#2D6CDF','#FFD60A'] };
+const SYL_RAD=[.58,.82,.4,.72,.5,.86,.46,.66,.36,.78];   /* rayon (0 sommet, 1 bord) du foyer de chaque espèce, selon son rang dans le groupe */
+const sylHexC={}; function sylHex(h){ let c=sylHexC[h]; if(!c){ const v=parseInt(String(h).replace('#',''),16)||0; c=sylHexC[h]=[(v>>16&255)/255,(v>>8&255)/255,(v&255)/255]; } return c; }
+function sylSet(s){ return Array.isArray(s)?s:(SYL_SETS[s]||SYL_SETS.tous); }
+function sylEnv(t,p){ if(p.t0==null) return 1; const a=t-p.t0, sp=p.span??6; if(a<0||a>sp+2) return 0; return ssG(clamp(a/1.2))*(1-ssG(clamp((a-sp)/2))); }   /* effet de fond lancé comme event : fondu d entrée et de sortie */
+function sylLB(a,x){ let lo=0, hi=a.length; while(lo<hi){ const m=(lo+hi)>>1; if(a[m]<x) lo=m+1; else hi=m; } return lo; }
+let sylXYc=null;   /* positions des LEDs ramenées au bord (0..1) et grille de 20 x 20 cases pour ne visiter que les LEDs proches d une tache */
+function sylXY(){ const RM=rimR(), n=LED.length; if(sylXYc&&sylXYc.n===n&&sylXYc.rm===RM&&sylXYc.L0===LED[0]) return sylXYc;
+  const G=20, X=new Float32Array(n), Y=new Float32Array(n), R=new Float32Array(n), T=new Float32Array(n), ID=new Int32Array(n), lists=Array.from({length:G*G},()=>[]);
+  for(let k=0;k<n;k++){ const L=LED[k], r=L.r/RM; X[k]=r*Math.cos(L.theta); Y[k]=r*Math.sin(L.theta); R[k]=r; T[k]=((L.theta/6.2832)%1+1)%1; ID[k]=L.id;
+    const cx=Math.min(G-1,Math.max(0,Math.floor((X[k]+1.05)/2.1*G))), cy=Math.min(G-1,Math.max(0,Math.floor((Y[k]+1.05)/2.1*G))); lists[cy*G+cx].push(k); }
+  return sylXYc={ n, rm:RM, L0:LED[0], G, X, Y, R, T, ID, cells:lists.map(a=>Int32Array.from(a)) }; }
+function sylBox(S,x,y,rr,fn){ const G=S.G, c0=v=>Math.min(G-1,Math.max(0,Math.floor((v+1.05)/2.1*G))), x0=c0(x-rr), x1=c0(x+rr), y0=c0(y-rr), y1=c0(y+rr), r2=rr*rr, X=S.X, Y=S.Y;
+  for(let cy=y0;cy<=y1;cy++) for(let cx=x0;cx<=x1;cx++){ const C=S.cells[cy*G+cx]; for(let j=0;j<C.length;j++){ const k=C[j], dx=X[k]-x, dy=Y[k]-y, d2=dx*dx+dy*dy; if(d2<=r2) fn(k,dx,dy,d2); } } }
+function sylDot(S,x,y,sg,v,c,wh){ if(v<.012) return; const iv=1/(2*sg*sg), ID=S.ID, m=wh||0, r=c[0]+(1-c[0])*m, g=c[1]+(1-c[1])*m, b=c[2]+(1-c[2])*m;   /* tache gaussienne additive, wh = part de blanc au cœur */
+  sylBox(S,x,y,3*sg,(k,dx,dy,d2)=>{ const e=Math.exp(-d2*iv)*v; if(e<.012) return; const o=3*ID[k]; buf[o]+=r*e; buf[o+1]+=g*e; buf[o+2]+=b*e; }); }
+let sylCallC=null;   /* départs de chants par bande de FEATURES (high = bande des oiseaux, environ 3 à 10 kHz ; lowmid = coassements), calculés une fois par mix ; q = brillance du chant en rang 0..1 */
+function sylCalls(band){ const F=window.FEATURES, slug=window.MIX&&MIX.slug; if(!sylCallC||sylCallC.slug!==slug) sylCallC={ slug }; if(sylCallC[band]) return sylCallC[band];
+  const out=sylCallC[band]={ t:[], s:[], q:[] }; if(!F||!F[band]) return out;
+  const A=F[band], M=F.mid||A, H=F.high||A, n=A.length, hop=F.hop||.1, cs=new Float64Array(n+1), z=new Float64Array(n); for(let i=0;i<n;i++) cs[i+1]=cs[i]+A[i];
+  for(let i=0;i<n;i++){ const lo=Math.max(0,i-50), hi=Math.min(n,i+51); z[i]=A[i]-(cs[hi]-cs[lo])/(hi-lo); }
+  if(n<8) return out; const d=new Float64Array(n), c2=new Float64Array(n+1); for(let i=2;i<n;i++) d[i]=Math.max(0,z[i]-z[i-2]); for(let i=0;i<n;i++) c2[i+1]=c2[i]+d[i]*d[i];
+  const nd=new Float64Array(n); for(let i=2;i<n;i++){ const lo=Math.max(0,i-150), hi=Math.min(n,i+151); nd[i]=d[i]/Math.sqrt((c2[hi]-c2[lo])/(hi-lo)+.25); }   /* montée rapportée à l activité locale (± 15 s) : les passages calmes gardent leurs chants */
+  const so=Array.from(nd).sort((a,b)=>a-b), thr=so[Math.floor(n*(band==='high'?.85:.92))], mx=so[Math.floor(n*.997)]||thr+1, gap=band==='high'?.15:.3, Q=[]; let last=-99;
+  for(let i=2;i<n-1;i++){ const v=nd[i]; if(v<thr||d[i]<.6||d[i]<z[i+1]-z[i-1]||i*hop-last<gap||A[i]<5) continue; last=i*hop; out.t.push(i*hop); out.s.push(Math.min(1,.35+.65*(v-thr)/Math.max(.1,mx-thr))); Q.push(band==='high'?H[i]-M[i]:A[i]-M[i]); }
+  const qs=Q.slice().sort((a,b)=>a-b), m=Math.max(1,qs.length-1); out.q=Q.map(x=>sylLB(qs,x)/m); return out; }
 Object.assign(FX, {
   // Battement général (« heartbeat ») : toutes les LEDs pulsent ensemble en luminance, calées sur les kicks du mix. Amplitude a0 -> a1 entre t0 et t1.
   'Battement': (t,w,p) => { /* p.onset = instant où le battement démarre dans le son : avant, très discret (a0 -> 6 %) ; après, franc (p.aOn) puis montée jusqu'à a1 en fin de phase ; fondu de 2,5 s autour de l'attaque */
@@ -1785,6 +1814,63 @@ Object.assign(FX, {
       if(gl>.012){ const dx=X-m.x, dy=Y-m.y, d2=dx*dx+dy*dy; if(d2<9*sg*sg){ const g=Math.exp(-d2/h1)*gl; if(g>.012) add(id,[col[0]*g,col[1]*g,col[2]*g]); if(co>.012&&d2<h1){ const c=Math.exp(-d2/(h1*.25))*co; if(c>.012) add(id, hsv(44,.4,clamp(c))); } } }
       if(bv>.012&&bq>=0){ const dx=X-bx, dy=Y-by, d2=dx*dx+dy*dy; if(d2<.0026){ const v=Math.exp(-d2/.00048)*bv; if(v>.012) add(id, hsv(195,.28,clamp(v))); } }
       if(pv>.012){ const x=(r-pr)/.025; if(x*x<5){ const v=Math.exp(-x*x)*pv; if(v>.012) add(id, hsv(195,.3,v)); } } } },
+  /* ---------- SYLVASONIC : oiseaux tropicaux (Ramage, Plumage, Envol, CriAra) et forêt vierge (Feuillage, Lianes, Lucioles, Grenouilles, Floraison). Aides : SYL_SETS, sylXY, sylDot, sylCalls (avant Object.assign(FX...)). ---------- */
+  // Ramage (oiseaux, effet de base) : chaque chant détecté dans la bande des oiseaux (aigus, environ 3 à 10 kHz) lance dans le secteur de son espèce une courte trille de perles de lumière qui glissent comme une note, et un halo qui retombe lentement. Espèce = couleur = secteur fixe, choisie par la brillance du chant. p.set (groupe de SYL_SETS ou liste de couleurs hex), p.size, p.minS (force mini 0..1), p.rate (part des chants gardés), p.rot (rotation des secteurs, en tours), p.spread.
+  'Ramage': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const S=sylXY(), C=sylCalls('high'), set=sylSet(p.set), k=set.length, tl=t-AVL, sz=p.size??1, minS=p.minS??0, rate=p.rate??1, rot=p.rot??0, spr=p.spread??1;
+    for(let j=sylLB(C.t,tl-1.6); j<C.t.length&&C.t[j]<=tl; j++){ const s=C.s[j]; if(s<minS) continue; const sd=Math.round(C.t[j]*10)*7+13; if(rate<1&&h32(sd)>rate) continue;
+      const age=tl-C.t[j], sp=Math.min(k-1,Math.floor(C.q[j]*k)), col=sylHex(set[sp]), ang=((sp+.5+(h32(sd+1)-.5)*.6*spr)/k+rot)*6.2832, rad=clamp(SYL_RAD[sp%10]+(h32(sd+2)-.5)*.24*spr,.1,.97),
+        x=rad*Math.cos(ang), y=rad*Math.sin(ang), da=h32(sd+3)*6.2832, gx=Math.cos(da)*.03*sz, gy=Math.sin(da)*.03*sz, nb=2+Math.floor(h32(sd+4)*4), dt=.06+.06*h32(sd+5), a=s*lv;
+      sylDot(S,x,y,.1*sz,.45*a*Math.min(1,age/.04)*Math.exp(-age/.6),col,0);
+      for(let b=0;b<nb;b++){ const tb=age-b*dt; if(tb<0) break; const v=1.1*a*(1-.12*b)*(tb<.02?.3+.7*tb/.02:Math.exp(-(tb-.02)/.15)); sylDot(S,x+gx*b,y+gy*b,.038*sz,v,col,.3*v); } } },
+  // Plumage (oiseaux, fond) : chaque espèce du groupe possède un secteur couvert d un plumage lumineux très doux (barbes de plume, reflets irisés vers la couleur voisine) qui s éveille quand ses oiseaux chantent et se rendort lentement ; fins scintillements sur les aigus, seulement dans les plumages éveillés. p.set, p.rot, p.mem (mémoire des chants, s), p.floor (lueur de repos 0..1).
+  'Plumage': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const S=sylXY(), C=sylCalls('high'), set=sylSet(p.set), k=set.length, tl=t-AVL, mem=p.mem??2.5, fl=p.floor??.2, rot=p.rot??0, tw=p.tw??t, M=new Float32Array(k), cols=set.map(sylHex);
+    for(let j=sylLB(C.t,tl-4*mem); j<C.t.length&&C.t[j]<=tl; j++){ const sp=Math.min(k-1,Math.floor(C.q[j]*k)), age=tl-C.t[j]; M[sp]+=C.s[j]*Math.min(1,age/.15)*Math.exp(-age/mem)*.6; }
+    const hi=E.high[Math.min(NF-1,Math.max(0,Math.floor(tl*10)))], tick=Math.floor(tw*12);
+    for(let q=0;q<S.n;q++){ let u=(S.T[q]-rot)*k; u=((u%k)+k)%k; const sp=Math.min(k-1,Math.floor(u)), fu=u-sp, r=S.R[q], dr=(r-SYL_RAD[sp%10])/.2; if(dr*dr>3||fu<.02||fu>.98) continue; const sn=Math.sin(Math.PI*fu), prof=Math.exp(-dr*dr)*sn*(1.25-.25*sn); if(prof<.05) continue;
+      const wk=fl+(1-fl)*Math.min(1,M[sp]), v=.55*lv*wk*prof*(.62+.38*Math.sin(r*26-fu*4+tw*.35)); if(v<.012) continue;
+      const c=cols[sp], c2=cols[(sp+1)%k], mx=k>1?.45*clamp((vnoise(S.X[q]*4+tw*.06,S.Y[q]*4-tw*.04)-.4)*2):0, id=S.ID[q], o=3*id;
+      buf[o]+=(c[0]+(c2[0]-c[0])*mx)*v; buf[o+1]+=(c[1]+(c2[1]-c[1])*mx)*v; buf[o+2]+=(c[2]+(c2[2]-c[2])*mx)*v;
+      if(hi>.55&&wk>.3&&h32(id*31+tick)>1-.06*(hi-.55)*wk){ const g=.5*lv*prof; buf[o]+=g*(.6+.4*c[0]); buf[o+1]+=g*(.6+.4*c[1]); buf[o+2]+=g*(.6+.4*c[2]); } } },
+  // Envol (oiseaux, event) : une volée d oiseaux traverse le dôme d un bord à l autre en arc, en formation lâche ; chaque oiseau bat des ailes (scintillement) et laisse une courte traîne. p.set, p.count, p.ang (angle de départ, rad), p.bend (courbure de l arc).
+  'Envol': (t,w,p,f) => { const t0=p.t0??0, sp=p.span??3, age=t-t0; if(age<0||age>sp+.8) return; const lv=(p.level??1)*w, S=sylXY(), set=sylSet(p.set), sd=Math.floor(t0*10)*13+7, a0=p.ang??h32(sd)*6.2832, a1=a0+Math.PI*(.7+.5*h32(sd+1)), bend=p.bend??.35, cnt=p.count??7,
+      x0=.98*Math.cos(a0), y0=.98*Math.sin(a0), x1=.98*Math.cos(a1), y1=.98*Math.sin(a1), nx=-(y1-y0), ny=x1-x0, nl=Math.hypot(nx,ny)||1, cx=(x0+x1)/2+nx/nl*bend, cy=(y0+y1)/2+ny/nl*bend;
+    for(let i=0;i<cnt;i++){ const lag=i*.05+h32(sd+10+i)*.15, off=(h32(sd+30+i)-.5)*.2, col=sylHex(set[i%set.length]);
+      for(let tr=0;tr<2;tr++){ const u=ssG(clamp((age-lag-tr*.09)/sp)); if(u<=0||u>=1) continue; const iu=1-u, bx=iu*iu*x0+2*iu*u*cx+u*u*x1, by=iu*iu*y0+2*iu*u*cy+u*u*y1, tx=2*iu*(cx-x0)+2*u*(x1-cx), ty=2*iu*(cy-y0)+2*u*(y1-cy), tn=Math.hypot(tx,ty)||1,
+          v=(tr?.3:.9)*lv*(.55+.45*Math.sin(age*19+i*1.9))*Math.pow(Math.sin(Math.PI*u),.6); sylDot(S,bx-ty/tn*off,by+tx/tn*off,tr?.04:.028,v,col,tr?0:.2*v); } } },
+  // CriAra (oiseaux, event) : le cri d un grand perroquet : coupe franche sur l attaque, un éclat à trois couleurs (cœur = couleur la plus aiguë du groupe, corps, anneau qui s élargit = la plus grave) dans un secteur, répété deux ou trois fois en s affaiblissant, puis retombée rapide. p.set, p.cries, p.gap (s), p.ang, p.rad, p.size.
+  'CriAra': (t,w,p,f) => { const t0=p.t0??0, age=t-t0, nc=p.cries??3, gp=p.gap??.3; if(age<0||age>nc*gp+1.2) return; const lv=(p.level??1)*w, S=sylXY(), set=sylSet(p.set??'solaire'), k=set.length, sd=Math.floor(t0*10)*17+3, sz=p.size??1,
+      ang=p.ang??h32(sd)*6.2832, rad=p.rad??(.5+.35*h32(sd+1)), cA=sylHex(set[k-1]), cB=sylHex(set[Math.floor(k/2)]), cC=sylHex(set[0]);
+    for(let c=0;c<nc;c++){ const ta=age-c*gp; if(ta<0) break; const a=lv*(1-.25*c)*Math.exp(-ta/.2); if(a<.012) continue; const aa=ang+(h32(sd+5+c)-.5)*.25, rr=rad+(h32(sd+9+c)-.5)*.08, x=rr*Math.cos(aa), y=rr*Math.sin(aa);
+      sylDot(S,x,y,.075*sz,.35*a,cB,0); sylDot(S,x,y,.03*sz,.75*a,cA,.25*a);
+      const R0=(.05+.22*(1-Math.exp(-ta/.25)))*sz, wd=.025*sz, ra=.45*a; sylBox(S,x,y,R0+3*wd,(q,dx,dy,d2)=>{ const e=(Math.sqrt(d2)-R0)/wd, v=Math.exp(-e*e)*ra; if(v<.012) return; const o=3*S.ID[q]; buf[o]+=cC[0]*v; buf[o+1]+=cC[1]*v; buf[o+2]+=cC[2]*v; }); } },
+  // Feuillage (forêt, fond) : la canopée vue d en dessous : des masses de feuilles vertes, sombres au cœur et plus claires aux bords, qui bougent dans le vent (rafales sur les aigus lissés), avec des trouées de noir pur et un puits de lumière turquoise pâle vers le sommet. p.night (0..1 : feuillage de nuit, bleu-vert et plus sombre), p.wind (direction, rad), p.shaft (puits de lumière 0..1).
+  'Feuillage': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const S=sylXY(), tw=p.tw??t, nt=clamp(p.night??0), gu=ES.high?ES.high[Math.min(NF-1,Math.max(0,Math.floor((t-AVL)*10)))]:.5,
+      wa=(p.wind??.6)+.5*Math.sin(tw*.023), ox=tw*.045*Math.cos(wa), oy=tw*.045*Math.sin(wa), sw=(.025+.05*gu)*Math.sin(tw*1.1), sh=(p.shaft??1)*(1-.7*nt), c1=hsv(lerp(150,172,nt),.82,1), c2=hsv(lerp(105,185,nt),lerp(.45,.35,nt),1), c3=sylHex('#00A896'), vm=.5*lv*(1-.4*nt);
+    for(let q=0;q<S.n;q++){ const X=S.X[q], Y=S.Y[q], n1=vnoise(X*3+ox+sw*Y,Y*3+oy-sw*X), n2=vnoise(X*7.3-ox*1.7+11,Y*7.3+oy*1.4+5), m=clamp((n1*.65+n2*.35-.44)*3.4), r=S.R[q], o=3*S.ID[q];
+      if(m>.02){ const tn=clamp((n2-.4)*2.2), v=m*vm*(.5+.5*tn); if(v>.012){ buf[o]+=(c1[0]+(c2[0]-c1[0])*tn)*v; buf[o+1]+=(c1[1]+(c2[1]-c1[1])*tn)*v; buf[o+2]+=(c1[2]+(c2[2]-c1[2])*tn)*v; } }
+      if(sh>0&&r<.32){ const v=.16*lv*sh*(1-r/.32)*(1-m)*(.6+.4*n2); if(v>.012){ buf[o]+=c3[0]*v; buf[o+1]+=c3[1]*v; buf[o+2]+=c3[2]*v; } } } },
+  // Lianes (forêt, fond ou event) : des lianes poussent lentement le long des barres, du bord (le sol) vers le sommet ; feuilles plus claires à intervalles, sève qui ondule, bourgeon au bout qui fleurit (magenta ou or) quand la liane a fini de pousser, puis elle s efface et repousse ailleurs. Chemins : cracks. p.count, p.grow (durée de pousse, s).
+  'Lianes': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const tw=p.tw??t, cnt=Math.min(cracks.length,p.count??10), per=(p.grow??30)*1.6, cV=sylHex('#2D6A4F'), cL=sylHex('#95D5B2'), cF=[sylHex('#FF007F'),sylHex('#FFB703')];
+    for(let i=0;i<cnt;i++){ const pa=cracks[(i*7+3)%cracks.length], ns=pa.segs.length, ph=p.t0!=null?clamp((t-p.t0)/((p.span??12)*1.1))*.84+.03*h32(i*17+5):((tw/per+h32(i*17+5))%1+1)%1,
+        hd=ns*ssG(clamp(ph/.62)), fd=1-ssG(clamp((ph-.86)/.14)); if(fd<.02||hd<.02) continue; const bl=clamp((ph-.6)/.12), cb=bl>0?cF[i%2]:cL;
+      eachPathLED(pa,hd,(id,s)=>{ const dh=hd-s, lf=((s*2.3+i*.37)%1)<.16, v=lv*fd*(lf?.42:.24)*(.75+.25*Math.sin(s*5.5-tw*1.4+i)), c=lf?cL:cV, o=3*id; buf[o]+=c[0]*v; buf[o+1]+=c[1]*v; buf[o+2]+=c[2]*v;
+        if(dh<.4){ const e=1-dh/.4, vb=lv*fd*e*e*(.4+.5*bl); buf[o]+=cb[0]*vb; buf[o+1]+=cb[1]*vb; buf[o+2]+=cb[2]*vb; } }); } },
+  // Lucioles (forêt, nuit) : des insectes lumineux errent lentement sous la canopée et clignotent chacun à son rythme (éclair bref, extinction lente) ; plus nombreux quand les aigus (insectes, stridulations) sont denses. p.count, p.react (0..1, part liée aux aigus).
+  'Lucioles': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const S=sylXY(), tw=p.tw??t, N=p.count??36, hi=ES.high?ES.high[Math.min(NF-1,Math.max(0,Math.floor((t-AVL)*10)))]:.5, rc=p.react??.7, dn=clamp(1-rc+rc*(hi-.25)*1.6), cY=sylHex('#D4F55A'), cW=sylHex('#FFE66D');
+    for(let i=0;i<N;i++){ const sd=i*97+11; if(h32(sd+2)>dn) continue; const pr=2.2+3.2*h32(sd), bt=(((tw+h32(sd+1)*pr)%pr)+pr)%pr, b=bt<.08?.25+.75*bt/.08:Math.exp(-(bt-.08)/.4); if(b*lv<.03) continue;
+      const rr=Math.sqrt(h32(sd+3))*.95, a=h32(sd+4)*6.2832+.15*Math.sin(tw*.11+i), x=rr*Math.cos(a)+.06*(vnoise(i*3.1,tw*.09)-.5), y=rr*Math.sin(a)+.06*(vnoise(i*3.1+40,tw*.09)-.5), c=i%4?cY:cW;
+      sylDot(S,x,y,.024,.9*b*lv,c,.15*b); sylDot(S,x,y,.065,.13*b*lv,c,0); } },
+  // Grenouilles (forêt, nuit) : quelques grenouilles posées près du bord (le sol), à peine visibles ; chaque coassement détecté dans les bas-médiums gonfle le sac vocal de l une d elles (une bulle de lumière qui enfle puis se vide), en double coup. p.set, p.count (nombre de grenouilles), p.minS, p.band (bande de FEATURES, lowmid par défaut), p.size.
+  'Grenouilles': (t,w,p,f) => { const lv=(p.level??1)*w*sylEnv(t,p); if(lv<.01) return; const S=sylXY(), C=sylCalls(p.band??'lowmid'), set=sylSet(p.set??'grenouille'), k=set.length, tl=t-AVL, cnt=p.count??6, minS=p.minS??.45, sz=p.size??1,
+      pos=fr=>{ const a=((fr+.5)/cnt+.07)*6.2832, rr=.84+.08*h32(fr*5+1); return [rr*Math.cos(a),rr*Math.sin(a)]; };
+    for(let fr=0;fr<cnt;fr++){ const P=pos(fr); sylDot(S,P[0],P[1],.03*sz,.08*lv,sylHex(set[fr%k]),0); }
+    for(let j=sylLB(C.t,tl-.8); j<C.t.length&&C.t[j]<=tl; j++){ const s=C.s[j]; if(s<minS) continue; const fr=Math.floor(h32(Math.round(C.t[j]*10)*11+5)*cnt), P=pos(fr), col=sylHex(set[fr%k]), age=tl-C.t[j];
+      for(let c=0;c<2;c++){ const ta=age-c*.17; if(ta<0) break; const sh=ta<.07?ta/.07:Math.exp(-(ta-.07)/.12), v=s*lv*(c?.75:1)*sh; sylDot(S,P[0],P[1],(.028+.05*sh)*sz,v,col,.15*v); } } },
+  // Floraison (forêt, event) : une fleur tropicale s ouvre : ses pétales se déploient depuis le cœur (départ vif, arrivée douce), un cœur doré s allume, puis la fleur se referme en s effaçant. p.petals, p.size, p.ang, p.rad, p.c1 (pétales, hex), p.c2 (cœur, hex).
+  'Floraison': (t,w,p,f) => { const t0=p.t0??0, sp=p.span??3.5, age=t-t0; if(age<0||age>sp+1.5) return; const lv=(p.level??1)*w*(1-ssG(clamp((age-sp)/1.5))); if(lv<.01) return; const S=sylXY(), sd=Math.floor(t0*10)*19+1, ang=p.ang??h32(sd)*6.2832, rad=p.rad??(.3+.5*h32(sd+1)),
+      x=rad*Math.cos(ang), y=rad*Math.sin(ang), np=p.petals??5, R=(p.size??1)*.18, op=.12+.88*(1-Math.pow(1-clamp(age/1.4),3)), rt=h32(sd+2)*6.2832+age*.04, cP=sylHex(p.c1??'#FF007F'), cC=sylHex(p.c2??'#FFB703'), ci=.8*lv*clamp(age/.4+.3), rc=.035+.02*op;
+    sylBox(S,x,y,R*op*1.25+.01,(q,dx,dy,d2)=>{ const d=Math.sqrt(d2), lb=.5+.5*Math.cos(np*(Math.atan2(dy,dx)-rt)), ed=R*op*(.35+.65*Math.pow(lb,.7)), u=d/Math.max(.001,ed); if(u>1.25) return; const o=3*S.ID[q], v=lv*(.25+.5*Math.min(1,u))*clamp((1.25-u)*4);
+      if(v>.012){ buf[o]+=cP[0]*v; buf[o+1]+=cP[1]*v; buf[o+2]+=cP[2]*v; } const dc=d/rc; if(dc<1.6){ const c=Math.exp(-dc*dc)*ci; buf[o]+=cC[0]*c; buf[o+1]+=cC[1]*c; buf[o+2]+=cC[2]*c; } }); },
   'Panache': (t,w,p,f) => { const t0=p.t0, span=p.span??18, age=t-t0; if(age<0||age>span+3) return; const lv=(p.level??1)*w*ssG(clamp(age/4))*(1-ssG(clamp((age-span)/3))); if(lv<.01) return;
     const ang=p.ang??(h32(Math.floor(t0*10)+5)*6.2832), ca=Math.cos(ang), sa=Math.sin(ang), reach=lerp(.25,1.05,ssG(clamp(age/(span*.8)))), hi=E.high[Math.min(NF-1,Math.max(0,Math.floor((t-AVL)*10)))];
     for(const L of LED){ if(L._c===undefined){ L._c=Math.cos(L.theta); L._s=Math.sin(L.theta); } const x=L.r*L._c, y=L.r*L._s, al=x*ca+y*sa; if(al<-.12||al>reach) continue; const ac=y*ca-x*sa, wd=.1+.34*clamp(al), d=(ac+.08*Math.sin(al*7-age*.5))/wd; if(d*d>4) continue;
@@ -1829,7 +1915,7 @@ Object.assign(FX, {
 });
 
 /* ---------- Descriptif (texte) + effets, rechargés à chaud ---------- */
-let PH = [], EV = [], DUR = Math.floor(NF/10), lastTxt = '';
+let PH = [], EV = [], DUR = Math.floor(NF/10), lastTxt = '', DELETED = new Set();   /* DELETED : numéros de phases supprimées, toujours réservés */
 function phLab(i){ return (PH[i]&&PH[i].num)||String((i|0)+1); }   /* numéro de la phase i (« 35b » pour une phase insérée) ; les outils Python gardent le rang (i+1) */
 const key = s => mmss(s);
 // Mix sans partition d'effets (pas encore travaillé) : dôme éteint. Sinon, phase non associée : pulsation par défaut.
@@ -1875,7 +1961,8 @@ function applyDescriptif(d){
   DUR = d.duration || DUR;
   PH = d.phases.map(p => { const m = FXMAP.phases[key(p.start)] || DEFAULT_FX;
     return { start:p.start, end:p.end, title:p.title||'(sans titre)', num:p.num||'', numFixed:!!p.num, tech:p.tech||"", text:p.text, audio:p.audio, sub:p.sub||[], prov:p.prov, palette:m.palette, fx:m.fx, mapped:!!FXMAP.phases[key(p.start)] }; });
-  { let nn=0; PH.forEach(p=>{ p.num=p.num?String(p.num):String(++nn); }); }   /* numéro affiché : celui imposé dans le descriptif ({35b}), sinon le rang parmi les phases sans numéro imposé : insérer une phase ne renumérote jamais les autres */
+  DELETED=new Set((d.deleted||[]).map(String));
+  { let nn=0; PH.forEach(p=>{ if(p.num){ p.num=String(p.num); if(/^\d+$/.test(p.num)) nn=Math.max(nn,+p.num); } else { do{ nn++; }while(DELETED.has(String(nn))); p.num=String(nn); } }); }   /* un numéro de phase supprimée est sauté : les phases suivantes gardent leur numéro */   /* numéro affiché : celui imposé dans le descriptif ({35b}), sinon le rang parmi les phases sans numéro imposé : insérer une phase ne renumérote jamais les autres */
   EV = (d.events||[]).map(e => { const k=key(e.t), m = FXMAP.events[k]; /* instant réel : déplacé à la main sur la timeline (events-timing.json) > 'at' de fxmap > seconde notée dans le descriptif */ const on=(EVT[k]!==undefined)?EVT[k]:(m&&m.at!==undefined)?m.at:e.t; return { k, t:e.t, on, name:shortName(e.text), text:e.text, dur:m?m.dur:4, span:m?m.span:undefined, span0:m?m.span:undefined, rush:m?m.rush:undefined, txtDur:Math.max(2, m?m.dur:0), fx:m?(Array.isArray(m.fx)?m.fx:[m.fx]).map(x=>Object.assign({},x,{t0:on})):[] }; });
   /* doublons d'events (Maj+clic sur la poignée) : mémorisés dans events-timing.json sous __dups = [{k:'02:21', on:142.3}] */
   (EVT.__dups||[]).forEach(dp=>{ const b=String(dp.k).startsWith('lib:')?evLibEvent(String(dp.k).slice(4),dp.on,dp.span):EV.find(e=>e.k===dp.k&&!e.isDup); if(!b) return; let c=Object.assign({},b,{ isDup:true, on:dp.on, fx:b.fx.map(f=>Object.assign({},f,{t0:dp.on})) }); if(dp.span&&b.span&&!b.isLib) evSetSpan(c,dp.span); if(dp.ov){ c.ov=dp.ov; c.fx.forEach(f=>Object.assign(f,dp.ov)); } EV.push(c); });   /* dp.ov : réglages propres à cette copie (ex. couleur), enregistrés avec elle */
@@ -1933,9 +2020,30 @@ function applyMods(a,t){ const list=a.ph===undefined?null:MODIDX.get(a.ph+'|'+a.
 const FXHUE={ fire:30, ember:10, lava:18, violet:275, ocean:200, sun:45, blue:210 };
 /* couleur d'un effet = celle de sa palette (pal) ; sinon celle de la phase (effets) ou bleu (events). Toujours éclaircie pour rester lisible sur fond sombre (journal et timeline). */
 function fxColor(fx,ph,fallback){ const h=fx&&fx.pal!==undefined?FXHUE[fx.pal]:undefined; if(h!==undefined) return `hsl(${h},88%,66%)`; return fallback||phaseColor(ph); }
-function runFx(t,act,f){ const bg=baseGain(t); let sc=false; const scale=()=>{ sc=true; if(bg<.9999) for(let k=0;k<buf.length;k++) buf[k]*=bg; };
+function runFx(t,act,f){ const bg=baseGain(t); let sc=false; PEN=[]; const scale=()=>{ sc=true; if(PEN.length) penApply(t); if(bg<.9999) for(let k=0;k<buf.length;k++) buf[k]*=bg; };
   for(const a0 of act){ if(a0.off) continue; if(a0.ev&&!sc) scale(); for(const a of applyMods(a0,t)){ const fn=FX[a.fx.n]; if(fn) fn(t,a.w,a.fx,a.fx.slow?featSlow(t):f); } } if(!sc) scale(); }
 FX['Fade']=()=>{};   /* le gain de base est appliqué par runFx */
+/* Pénombre (lois de scénographie LED) : variation chaînée posée sur une phase. Elle ne dessine rien : elle s'inscrit dans PEN et runFx l'applique UNE fois, après tous les effets de base
+   et avant les events (les accents ne sont pas masqués ; les fondus de phase se combinent en une seule ombre). 1) ombres lentes de noir pur (bruit qui dérive, part `cover` au calme → `cmin`
+   quand la musique s'intensifie : basse + batterie lissées, ramenées à leur plage sur ±40 s) ; 2) un kick ouvre les ombres et relève le dôme, attaque 0,02 s, relâchement `rel` (s),
+   creux `dip` entre les kicks ; 3) plancher `lo` (sous lo : noir pur) ; 4) plafond `cap` de luminosité moyenne ; `keep` : les LEDs très vives (têtes, éclats) percent l'ombre.
+   Aucune Pénombre dans la phase = rien ne change. */
+let PEN=[]; const _penQ=new Map(), _penM=new Float32Array(8192), _penH=new Float32Array(64);
+const PEN_DEF={ cover:.3, cmin:.1, lo:.04, cap:.62, dip:.15, rel:.5, keep:.85, soft:.2, sc:2.2, kop:.35 };
+FX['Pénombre']=(t,w,p)=>{ if(w>.002) PEN.push([w*(p.level??1),p]); };
+function penLvl(i){ return .55*ES.drums[i]+.45*ES.bass[i]; }
+function penRange(k){ let r=_penQ.get(k); if(!r){ const i0=Math.max(0,Math.floor((k*2-40)*10)), i1=Math.min(NF-1,Math.floor((k*2+40)*10)), a=[]; for(let i=i0;i<=i1;i+=5) a.push(penLvl(i)); a.sort((x,y)=>x-y); r=a.length?[a[Math.floor(a.length*.1)],a[Math.floor(a.length*.9)]]:[0,1]; _penQ.set(k,r); } return r; }
+function penApply(t){ const P=PEN; PEN=[]; let W=0; const q={}; for(const k in PEN_DEF) q[k]=0; for(const [w,p] of P){ W+=w; for(const k in q) q[k]+=w*(p[k]??PEN_DEF[k]); } if(W<.002) return; for(const k in q) q[k]/=W; W=Math.min(1,W);
+  const tr=t-AVL, i=Math.min(NF-1,Math.max(0,Math.floor(tr*10))), kb=Math.floor(tr/2), u=tr/2-kb, ra=penRange(kb), rb=penRange(kb+1), lo=lerp(ra[0],rb[0],u), hi=lerp(ra[1],rb[1],u);
+  const open=ssG(clamp((penLvl(i)-lo)/Math.max(.05,hi-lo)));
+  const j=lastIdx(BT.kick,tr), dk=j>=0?tr-BT.kick[j]:9, E=dk<3?(1-Math.exp(-dk/.02))*Math.exp(-dk/q.rel):0, pres=ssG(clamp(1-(dk-.8)/1.2));
+  const g=1-q.dip*pres*(1-E), cover=lerp(q.cover,q.cmin,open)*(1-q.kop*E*pres), N=LED.length, s=q.sc/R, tw=t;
+  _penH.fill(0); for(let id=0;id<N;id++){ const L=LED[id]; const n=.62*vnoise(L.x*s+tw*.021,L.y*s-tw*.016)+.38*vnoise(L.x*s*2.1-tw*.03+7.3,L.y*s*2.1+tw*.02+3.1); _penM[id]=n; _penH[Math.min(63,Math.max(0,Math.floor(n*64)))]++; }
+  let c=0, thr=0; const want=cover*N; for(let b=0;b<64;b++){ if(c+_penH[b]>=want){ thr=(b+(want-c)/Math.max(1,_penH[b]))/64; break; } c+=_penH[b]; thr=(b+1)/64; }
+  let sum=0; const lo2=q.lo*2;
+  for(let id=0;id<N;id++){ const v=Math.max(buf[3*id],buf[3*id+1],buf[3*id+2]); let m=ssG(clamp((_penM[id]-thr)/q.soft)); if(v>.72) m=Math.max(m,q.keep*ssG(clamp((v-.72)/.28))); if(v<lo2) m*=ssG(clamp((v-q.lo)/Math.max(.001,q.lo))); sum+=Math.min(1,v)*m; m*=g; _penM[id]=m; }
+  const mean=sum/N, ce=mean>q.cap?Math.pow(q.cap/mean,.6):1;   /* plafond doux, calculé avant le creux des kicks (ne les écrase pas) */
+  for(let id=0;id<N;id++){ const f=Math.exp(W*Math.log(Math.max(1e-3,_penM[id]*ce))); if(f>.9995) continue; buf[3*id]*=f; buf[3*id+1]*=f; buf[3*id+2]*=f; } }
 let SOLO=null;   /* Ctrl+clic sur un encart : { id, layer, name, ph (début de phase), link } ; seul cet élément reste actif, les autres encarts sont grisés. Jamais enregistré : rechargement = fin du mode. */
 function soloMatch(a){ if(!SOLO) return true; if(SOLO.layer==='evt') return !!a.ev&&('e'+a.ev.k+'@'+a.ev.on)===SOLO.id; if(a.ev) return false; return a.ph===SOLO.ph&&a.fx.n===(SOLO.layer==='mod'&&SOLO.link?SOLO.link:SOLO.name); }
 function activeFx(t,i){ const l=activeFx0(t,i); if(SOLO) for(const a of l) if(!soloMatch(a)) a.off=true; return l; }
@@ -2281,6 +2389,15 @@ const TOOL_LIB={
   'Rouleau':{ cat:'Water', span:2.2, d:"Une vague monte du bord vers le centre sur un côté du dôme, se creuse puis se brise en gerbe d'écume ; sous la brisure, une lueur de lave fonce et se fond dans l'eau.", fx:{ n:'Rouleau', pal:'ocean' }, tail:1.0 },
   'Exhalaison':{ cat:'Water', span:6, d:"Une braise sous l'eau se gonfle puis lâche une courte file de bulles qui remontent en accélérant vers le sommet.", fx:{ n:'Exhalaison', pal:'ocean' }, tail:0.3 },
   'DernierFeu':{ cat:'Water', span:8.5, d:"La dernière braise se ranime une dernière fois puis s'éteint en fonçant dans l'eau ; une ultime bulle s'en échappe, remonte jusqu'au sommet et y crève en un petit anneau.", fx:{ n:'DernierFeu', pal:'ember' }, tail:0.3 },
+  'Ramage':{ cat:'Sky', span:8, d:"Chaque chant d'oiseau allume une courte trille de perles de lumière dans le secteur de son espèce ; elles glissent comme une note et laissent un halo qui retombe lentement.", fx:{ n:'Ramage', set:'tous' }, tail:2 },
+  'Plumage':{ cat:'Sky', span:8, d:"Chaque espèce d'oiseau possède un secteur du dôme couvert d'un plumage lumineux et irisé, qui s'éveille quand ses oiseaux chantent et se rendort lentement.", fx:{ n:'Plumage', set:'tous' }, tail:2 },
+  'Envol':{ cat:'Sky', span:3, d:"Une volée d'oiseaux traverse le dôme d'un bord à l'autre en arc, en battant des ailes, avec une courte traîne.", fx:{ n:'Envol', set:'tous' }, tail:.8 },
+  'CriAra':{ cat:'Sky', span:1.2, d:"Le cri d'un grand perroquet : un éclat net sur l'attaque, avec un cœur, un corps et un anneau qui s'élargit, répété deux ou trois fois en s'affaiblissant.", fx:{ n:'CriAra', set:'solaire' }, tail:.6 },
+  'Feuillage':{ cat:'Forest', span:10, d:"La canopée vue d'en dessous : des masses de feuilles qui bougent dans le vent, avec des trouées d'ombre et un puits de lumière vers le sommet.", fx:{ n:'Feuillage' }, tail:2 },
+  'Lianes':{ cat:'Forest', span:12, d:"Des lianes poussent le long des barres, du bord vers le sommet, avec des feuilles à intervalles et une sève qui ondule ; leur bourgeon fleurit au bout, puis elles s'effacent.", fx:{ n:'Lianes' }, tail:2 },
+  'Lucioles':{ cat:'Forest', span:8, d:"Des insectes lumineux errent sous la canopée et clignotent chacun à son rythme, plus nombreux quand les aigus sont denses.", fx:{ n:'Lucioles' }, tail:2 },
+  'Grenouilles':{ cat:'Forest', span:8, d:"Des grenouilles posées près du bord : chaque coassement gonfle le sac vocal de l'une d'elles, une bulle de lumière qui enfle puis se vide en double coup.", fx:{ n:'Grenouilles' }, tail:2 },
+  'Floraison':{ cat:'Forest', span:3.5, d:"Une fleur tropicale s'ouvre : ses pétales se déploient depuis le cœur, le cœur s'allume, puis la fleur se referme en s'effaçant.", fx:{ n:'Floraison' }, tail:1.5 },
   'Panache':{ cat:'Volcano', span:18, d:"Un panache de fumée s'élève du sommet et s'étire lentement vers un côté du dôme, éclairé par en dessous, avec de minuscules éclats dans sa masse sur les aigus.", fx:{ n:'Panache', pal:'ember' }, tail:3.1 },
   'Surchauffe':{ cat:'Volcano', span:8, d:"La pression monte : des anneaux convergent du bord vers le sommet de plus en plus vite, un voile de chaleur gagne tout le dôme, un scintillement s'accélère, puis tout se coupe juste avant le drop.", fx:{ n:'Surchauffe', pal:'fire' }, tail:.1 },
   'OndeDeChoc':{ cat:'Geometric', span:4, d:"Un anneau de lumière part du sommet vers le bord à l'impact de départ, puis à chaque kick marqué pendant l'event.", fx:{ n:'Onde de choc', pal:'fire' } },
@@ -2301,7 +2418,7 @@ function eventBankRefresh(){ const box=document.getElementById('eventList'); if(
   for(const e of EVREM){ let g=groups.get(e.name); if(!g){ g={name:e.name,src:e,items:[]}; groups.set(e.name,g); } else if(!g.src) g.src=e; }
   for(const nm of Object.keys(BANK).concat(Object.keys((window.FXMAP&&FXMAP.eventLib)||{}),Object.keys(TOOL_LIB))){ let g=groups.get(nm); if(!g){ g={name:nm,src:null,items:[]}; groups.set(nm,g); } if(!g.src&&!g.items.length) g.src=evLibEvent(nm,200); else if(!g.src&&g.items.some(x=>x.isLib)) g.src=evLibEvent(nm,200); }
   { const seen={}; for(const e of EV){ if(e.isLib||e.isDup) continue; seen[e.name]=1; } const dupN=Object.keys(BANK).filter(n=>seen[n]); if(dupN.length) console.warn('Noms d\'events en double (un nom doit rester unique) :',dupN); }
-  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'), nf=x=>x.toFixed(1).replace('.',','); box.innerHTML=''; let shown=0, nHidden=0; const cats={ Volcano:[], Geometric:[], Basics:[], Water:[], Sky:[], Stone:[] };
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;'), nf=x=>x.toFixed(1).replace('.',','); box.innerHTML=''; let shown=0, nHidden=0; const cats={ Volcano:[], Geometric:[], Basics:[], Water:[], Sky:[], Stone:[], Forest:[] };
   groups.forEach(g=>{ if(hidden.has(g.name)){ nHidden++; return; } const src=g.src||g.items[0], i=src.text.indexOf(':'), rawDesc=i>0?src.text.slice(i+1).trim():src.text, desc=((window.FXMAP&&FXMAP.eventTypes&&FXMAP.eventTypes[g.name])||rawDesc.replace(/(\b(de|à|vers|environ|jusqu'à)\s+)*\d{1,2}:\d{2}([,.]\d+)?/g,'').replace(/\(\s*\)/g,'').replace(/\s{2,}/g,' ').replace(/\s+([,;.)])/g,'$1').trim()), kind=(src.fx&&src.fx[0]&&src.fx[0].n)||'',
       sp=g.items.map(e=>e.span).filter(Boolean), dur=sp.length?(Math.min(...sp)===Math.max(...sp)?nf(sp[0])+' s':nf(Math.min(...sp))+'–'+nf(Math.max(...sp))+' s'):'ponctuel', active=evPrev&&evPrev.name===g.name;
     const card=document.createElement('div'); card.className='evc'+(active?' act':''); card.draggable=true; card.title='Glisser vers un menu (Volcano / Geometric / Basics / Nature / Water) pour ranger cet event';
@@ -2571,6 +2688,8 @@ sync3UI();
   function updateCtxBadge(){ const c=remote.ctx; let b=document.getElementById('ctxBadge'); const upd=c&&c.remote&&c.remote!==c.head&&c.local===c.head;
     if(!upd){ if(b) b.remove(); return; } if(!b){ b=document.createElement('button'); b.id='ctxBadge'; b.className='chip'; document.getElementById('pubMenu').after(b); }
     if(upd){ b.disabled=false; b.textContent='● contexte mis à jour : récupérer'; b.style.color='#ffe14a'; b.title='Un collaborateur a publié une nouvelle version de CONTEXT.md (le contexte de ce mix pour Claude). Clique pour la récupérer.'; b.onclick=async()=>{ b.disabled=true; b.textContent='récupération…'; await api('/api/publish-list?mix='+encodeURIComponent(MIX.slug)+'&pull=1'); await refreshMarks(true); }; } }
+  window.aniCheckRemote=async()=>{ const g=await getPubs(true); await recompute(g.pubs); updateCtxBadge(); return g; };   /* création d'une phase : relit les publications des collaborateurs (marqueurs d'update compris) */
+  window.aniPubInfo=P=>{ let best=null; (remote.pubs||[]).forEach(pb=>{ const p=pubFor(pb.data.phases||[],P); if(p&&(!best||String(pb.data.publishedAt||'')>String(best.at))) best={ user:pb.user, at:pb.data.publishedAt||'', version:p.version }; }); return best; };   /* dernier collaborateur ayant publié cette phase */
   async function refreshMarks(force){ try{ const g=await getPubs(!!force); await recompute(g.pubs); updateCtxBadge(); return g.src; }catch(e){ return 'erreur'; } }
   window.aniRefreshMarks=refreshMarks; setTimeout(()=>refreshMarks(),3000); setInterval(()=>{ if(!document.hidden) refreshMarks(); },900000);   /* toutes les 15 min (onglet visible seulement) : un simple test sur GitHub (ls-remote) ; téléchargement seulement s'il y a du neuf. Le bouton de la page permet de forcer. */
   setInterval(()=>{ if(remote.pubs&&!document.hidden) recompute(remote.pubs).catch(()=>{}); },180000);   /* relecture locale des marqueurs quand tu modifies une phase */
@@ -2580,9 +2699,10 @@ sync3UI();
   /* petit menu au clic sur la barre colorée d'une phase */
   window.openPhaseMenu=(ev,i,tClick)=>{ const old=document.getElementById('phMenu'); if(old) old.remove(); if(i<0||!PH[i]) return; const tI=(tClick===undefined)?null:Math.round(tClick), okI=tI!==null&&tI>=PH[i].start+1&&tI<=PH[i].end-1;
     const m=document.createElement('div'); m.id='phMenu'; m.style.cssText='position:fixed;left:'+Math.min(ev.clientX,innerWidth-190)+'px;top:'+(ev.clientY+12)+'px;z-index:90;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px;box-shadow:0 8px 24px #000a';
-    const marked=window.PHMARKED&&window.PHMARKED.has(ID(PH[i].start)); m.innerHTML='<div style="display:flex;flex-direction:column;gap:5px;min-width:175px"><button class="chip" id="phUp" title="Vérifie sur GitHub s’il y a des mises à jour pour cette phase et propose de les récupérer">Update phase '+phLab(i)+(marked?' ●':'')+'</button>'+(tI!==null?'<button class="chip" id="phIns"'+(okI?'':' disabled')+' title="'+(okI?'Coupe cette phase en deux à cet instant : la nouvelle phase (partie de droite) garde les effets de la phase actuelle, rien ne change à l’image ; les events ne bougent pas':'Trop près du début ou de la fin de la phase')+'">Insert new phase at '+mmss(tI)+'</button>':'')+'<button class="chip" id="phGh" title="Ouvrir le dépôt GitHub des phases">Go to phases Github</button><button class="chip" id="phPub">publish phases</button></div>'; document.body.appendChild(m); { const bb=m.getBoundingClientRect(); if(bb.bottom>innerHeight-6) m.style.top=Math.max(6,ev.clientY-bb.height-10)+'px'; }   /* près du bas de l’écran (la timeline est en bas) : le menu s’ouvre au-dessus du clic */
+    const marked=window.PHMARKED&&window.PHMARKED.has(ID(PH[i].start)); m.innerHTML='<div style="display:flex;flex-direction:column;gap:5px;min-width:175px"><button class="chip" id="phUp" title="Vérifie sur GitHub s’il y a des mises à jour pour cette phase et propose de les récupérer">Update phase '+phLab(i)+(marked?' ●':'')+'</button>'+(tI!==null?'<button class="chip" id="phIns"'+(okI?'':' disabled')+' title="'+(okI?'Coupe cette phase en deux à cet instant : la nouvelle phase (partie de droite) recopie les effets de la phase actuelle ; les effets des deux phases sont recalés sur leur nouvelle durée (l’image change donc à cet endroit) ; les events ne bougent pas':'Trop près du début ou de la fin de la phase')+'">Insert new phase at '+mmss(tI)+'</button>':'')+'<button class="chip" id="phGh" title="Ouvrir le dépôt GitHub des phases">Go to phases Github</button><button class="chip" id="phPub">publish phases</button><button class="chip" id="phDel"'+(PH.length<2?' disabled':'')+' title="Supprime cette phase : sa durée est reprise par la phase voisine, son numéro reste réservé, les events ne bougent pas" style="color:#ff8a80">Delete phase</button></div>'; document.body.appendChild(m); { const bb=m.getBoundingClientRect(); if(bb.bottom>innerHeight-6) m.style.top=Math.max(6,ev.clientY-bb.height-10)+'px'; }   /* près du bas de l’écran (la timeline est en bas) : le menu s’ouvre au-dessus du clic */
     const close=e2=>{ if(m.contains(e2.target)&&e2.type==='pointerdown'){ return; } m.remove(); document.removeEventListener('pointerdown',close,true); };
     setTimeout(()=>document.addEventListener('pointerdown',close,true),0); m.querySelector('#phUp').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); openPull(i); };
+    m.querySelector('#phDel').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); window.aniDeletePhase(i); };
     const bIns=m.querySelector('#phIns'); if(bIns) bIns.onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); window.aniInsertPhase(i,tI); };
     m.querySelector('#phPub').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); const b=document.getElementById('btnPubPhases'); if(b) b.click(); };
     m.querySelector('#phGh').onclick=()=>{ m.remove(); document.removeEventListener('pointerdown',close,true); window.open('https://github.com/vicbess/MIX_Animadome','_blank','noopener'); }; };
@@ -2650,9 +2770,9 @@ sync3UI();
     return log.textContent; }
 })();
 
-/* ---------- Édition des phases : poignée sur le séparateur de deux phases (barre colorée de la timeline) et insertion d'une nouvelle phase ----------
-   Déplacer un séparateur change la fin de la phase de gauche ET le début de la phase de droite (descriptif, clés de fxmap.js, calques automatiques) ; les events ne bougent jamais ; seul l'endroit où l'anim de base et les anims secondaires passent à la phase suivante change. Une phase ne peut être ni supprimée (durée minimale 1 s) ni déplacée dans l'ordre.
-   Insérer une phase coupe la phase cliquée en deux : la partie de droite devient la nouvelle phase, qui hérite des effets de la phase d'origine (rien ne change à l'image) ; son numéro est celui de la phase d'origine + une lettre (35 → 35b → 35b1 → 35b1b…), sauf sur la dernière phase : la numérotation continue (30 → 31). Tout est sauvegardé (clean/backups/<id>) et annulable. */
+/* ---------- Édition des phases : poignée sur le séparateur de deux phases (barre colorée de la timeline), insertion et suppression d'une phase ----------
+   Les EFFETS suivent les limites : déplacer un séparateur, insérer ou supprimer une phase recale les temps « ancrés » sur les bornes de la phase (début / fin d'évolution d'un effet, fenêtres d'apparition, bornes des courbes d'intensité) ; les temps accrochés au son (coups forts, voix, fenêtres de rythme…) ne bougent pas. Les EVENTS ne bougent jamais. Les modifications touchent le descriptif, fxmap.js, layers.js et layers-plan.json, avec sauvegarde (clean/backups/<id>).
+   Une phase ne peut être ni déplacée dans l'ordre ni réduite à moins de 1 s ; la supprimer passe par « Delete phase » (son numéro reste réservé). Insérer coupe la phase cliquée : la partie de droite devient la nouvelle phase (copie des effets de la phase d'origine, recalés sur chaque nouvelle durée) ; numéro = celui de la phase d'origine + une lettre (35 → 35b → 35b1…), sauf après la dernière phase (30 → 31) ; avant de créer, les publications des collaborateurs sont relues : un numéro déjà pris par quelqu'un d'autre est évité (avec avertissement). */
 (function(){
   const api=(p,body)=>fetch(p,{ method:body===undefined?'GET':'POST', headers:{ 'X-Animadome':'1' }, body }).then(r=>r.text());
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -2664,78 +2784,134 @@ sync3UI();
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   let busy=false;
 
-  /* ----- numéro de la nouvelle phase ----- */
-  function newLabel(i){ if(i===PH.length-1) return '';   /* dernière phase : on ajoute une phase à la fin, la numérotation d'origine continue */
-    const base=PH[i].num, used=new Set(PH.map(p=>p.num)), digitEnd=/\d$/.test(base);
-    const sfx=digitEnd?'bcdefghijklmnopqrstuvwxyz'.split(''):Array.from({length:99},(_,k)=>String(k+1));
-    for(const s of sfx) if(!used.has(base+s)) return base+s;
-    return base+'x'+Date.now().toString(36); }
+  /* ----- recalage des temps d'effets ancrés sur les bornes d'une phase ----- */
+  const TIME_KEYS=new Set(['t0','t1','w0','w1','fadeStart','fadeEnd','onset','dieFrom','centerFrom','cf0','g0','g1','end','bt0','bt1','dimT0','dimT1','m0','tun0','tun1','roll0','roll1','tw0','pre0','endT','offUntil','noteFrom','noteTo','from','to','pulse0','cs1','mute','drop','heat','tp','rek','rh','hot','cool','fall','drain','er','full','bassIn','cs0','s0t','h0t']);
+  const CURVE_KEYS=new Set(['pts','lvl','spd','prs','armK','rimB','cnt']);   /* courbes [[temps, valeur]…] : seuls le premier et le dernier temps sont recalés */
+  const near=(v,a)=>typeof v==='number'&&Math.abs(v-a)<=.5;
+  const mapT=(v,anch)=>{ for(const [a,b] of anch) if(near(v,a)) return b; return v; };
+  function retime(o,anch){ let ch=false;
+    if(Array.isArray(o)){ o.forEach(x=>{ if(retime(x,anch)) ch=true; }); return ch; } if(!o||typeof o!=='object') return false;
+    for(const k of Object.keys(o)){ const v=o[k];
+      if(TIME_KEYS.has(k)&&typeof v==='number'){ const nv=mapT(v,anch); if(nv!==v){ o[k]=nv; ch=true; } }
+      else if(k==='win'&&Array.isArray(v)){ v.forEach(w=>{ if(Array.isArray(w)) [0,1].forEach(j=>{ const nv=mapT(w[j],anch); if(nv!==w[j]){ w[j]=nv; ch=true; } }); }); }
+      else if(CURVE_KEYS.has(k)&&Array.isArray(v)&&v.length){ [v[0],v[v.length-1]].forEach(q=>{ if(Array.isArray(q)){ const nv=mapT(q[0],anch); if(nv!==q[0]){ q[0]=nv; ch=true; } } }); }
+      else if(v&&typeof v==='object'){ if(retime(v,anch)) ch=true; } }
+    return ch; }
 
-  /* ----- éditions de fichiers (calculées ici, enregistrées par le serveur avec sauvegarde) ----- */
+  /* ----- fxmap.js : lecture / écriture d'une entrée de phase ("mm:ss": { … }) en gardant le style du fichier ----- */
+  const IDENT=/^[A-Za-z_$][\w$]*$/;
+  function js(v){ if(v===null||v===undefined) return 'null'; if(typeof v==='string') return "'"+v.replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n')+"'"; if(typeof v==='number'||typeof v==='boolean') return String(v);
+    if(Array.isArray(v)) return '['+v.map(js).join(v.some(x=>x&&typeof x==='object'&&!Array.isArray(x))?', ':',')+']';
+    if(typeof v==='object') return '{ '+Object.keys(v).filter(k=>v[k]!==undefined).map(k=>(IDENT.test(k)?k:JSON.stringify(k))+':'+js(v[k])).join(', ')+' }'; return 'null'; }
+  function objEnd(s,i){ let d=0, q=''; for(let k=i;k<s.length;k++){ const c=s[k]; if(q){ if(c==='\\') k++; else if(c===q) q=''; continue; } if(c==="'"||c==='"'||c==='`'){ q=c; continue; } if(c==='/'&&s[k+1]==='/'){ while(k<s.length&&s[k]!=='\n') k++; continue; } if(c==='{') d++; else if(c==='}'){ d--; if(d===0) return k+1; } } return -1; }
   function fxBlock(txt){ txt=txt.replace(/\r\n/g,'\n'); const A='\n  phases: {\n', ps=txt.indexOf(A), pe=txt.indexOf('\n  },\n',ps); if(ps<0||pe<0) throw new Error('structure de fxmap.js inattendue'); return { txt, a:ps+A.length, b:pe }; }
-  function fxRename(txt,oldK,newK){ const f=fxBlock(txt), blk=f.txt.slice(f.a,f.b), re=new RegExp('^(\\s*)"'+oldK+'": ','m'); if(new RegExp('^\\s*"'+newK+'": ','m').test(blk)) throw new Error('une phase commence déjà à '+newK+' dans fxmap.js'); if(!re.test(blk)) return f.txt; return f.txt.slice(0,f.a)+blk.replace(re,(m0,sp)=>sp+'"'+newK+'": ')+f.txt.slice(f.b); }
-  function fxCopy(txt,oldK,newK){ const f=fxBlock(txt), blk=f.txt.slice(f.a,f.b), re=new RegExp('^(\\s*)"'+oldK+'": (.*)$','m'), m=re.exec(blk); if(!m) return f.txt; if(new RegExp('^\\s*"'+newK+'": ','m').test(blk)) throw new Error('une phase commence déjà à '+newK+' dans fxmap.js'); const at=m.index+m[0].length; return f.txt.slice(0,f.a)+blk.slice(0,at)+'\n'+m[1]+'"'+newK+'": '+m[2]+blk.slice(at)+f.txt.slice(f.b); }
-  function layersRenamePh(txt,oldS,newS){ return txt.replace(new RegExp('"ph":\\s*'+oldS+'(?:\\.0+)?(?=[,}\\s])','g'),'"ph":'+newS+'.0'); }
-  function planRename(txt,oldS,newS){ const re=new RegExp('^(\\s*)"'+oldS+'":','m'); if(new RegExp('^\\s*"'+newS+'":','m').test(txt)) return txt; return txt.replace(re,(m0,sp)=>sp+'"'+newS+'":'); }
-  const validate=files=>{ if(files['fxmap.js']){ try{ new Function(files['fxmap.js'].replace('window.FXMAP','var FXMAP')); }catch(e){ throw new Error('fxmap.js obtenu invalide ('+e.message+'), rien n\'a été modifié'); } }
+  function entryAt(blk,key){ const m=new RegExp('^([ \\t]*)"'+key+'": ','m').exec(blk); if(!m) return null; const os=m.index+m[0].length; if(blk[os]!=='{') return null; const oe=objEnd(blk,os); if(oe<0) return null; return { ls:m.index, indent:m[1], os, oe }; }
+  const hasKey=(blk,key)=>new RegExp('^[ \\t]*"'+key+'": ','m').test(blk);
+  const evalObj=src=>{ try{ return (new Function('return ('+src+')'))(); }catch(e){ throw new Error('entrée de fxmap.js illisible'); } };
+  /* opérations sur le bloc : copy, retime (avec renommage possible), remove */
+  function fxCopy(blk,key,newKey){ const e=entryAt(blk,key); if(!e) return blk; if(hasKey(blk,newKey)) throw new Error('une phase commence déjà à '+newKey+' dans fxmap.js'); let le=blk.indexOf('\n',e.oe); if(le<0) le=blk.length; return blk.slice(0,le)+'\n'+e.indent+'"'+newKey+'": '+blk.slice(e.os,e.oe)+','+blk.slice(le); }
+  function fxRetime(blk,key,anch,newKey){ const e=entryAt(blk,key); if(!e) return blk; if(newKey&&newKey!==key&&hasKey(blk,newKey)) throw new Error('une phase commence déjà à '+newKey+' dans fxmap.js');
+    const obj=evalObj(blk.slice(e.os,e.oe)); const ch=anch&&anch.length?retime(obj,anch):false; if(ch) blk=blk.slice(0,e.os)+js(obj)+blk.slice(e.oe);
+    if(newKey&&newKey!==key) blk=blk.replace(new RegExp('^([ \\t]*)"'+key+'": ','m'),(m0,sp)=>sp+'"'+newKey+'": '); return blk; }
+  function fxRemove(blk,key){ const e=entryAt(blk,key); if(!e) return blk; let le=blk.indexOf('\n',e.oe); le=le<0?blk.length:le+1; return blk.slice(0,e.ls)+blk.slice(le); }
+  const fxApply=(txt,fn)=>{ const f=fxBlock(txt); const blk=fn(f.txt.slice(f.a,f.b)); return f.txt.slice(0,f.a)+blk+f.txt.slice(f.b); };
+
+  /* ----- layers.js / layers-plan.json ----- */
+  function layersApply(lj,fn){ const a=lj.indexOf('{'), b=lj.lastIndexOf('}'), o=JSON.parse(lj.slice(a,b+1)); o.base=o.base||[]; o.mods=o.mods||[]; fn(o); return lj.slice(0,a)+JSON.stringify(o)+lj.slice(b+1); }
+  const planKey=(o,k,fn)=>{ if(o[k]!==undefined) fn(o[k]); };
+
+  const validate=files=>{ for(const [n,v] of Object.entries(files)){ if(typeof v!=='string'||v.trim().length<2) throw new Error(n+' : contenu vide, rien n’a été modifié'); } if(files['layers.js']&&files['layers.js'].indexOf('window.LAYERS')<0) throw new Error('layers.js : contenu inattendu (pas de window.LAYERS), rien n’a été modifié'); if(files['fxmap.js']){ try{ new Function(files['fxmap.js'].replace('window.FXMAP','var FXMAP')); }catch(e){ throw new Error('fxmap.js obtenu invalide ('+e.message+'), rien n\'a été modifié'); } }
     if(files['layers-plan.json']){ try{ JSON.parse(files['layers-plan.json']); }catch(e){ throw new Error('layers-plan.json obtenu invalide, rien n\'a été modifié'); } }
     if(files['layers.js']){ try{ new Function(files['layers.js'].replace('window.LAYERS','var LAYERS')); }catch(e){ throw new Error('layers.js obtenu invalide, rien n\'a été modifié'); } } };
   async function saveAll(files,bid){ const order=['fxmap.js','layers.js','layers-plan.json',MIX.descriptif]; let any=false;
-    try{ for(const n of order){ if(files[n]==null) continue; const r=await api('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name='+encodeURIComponent(n)+'&backup='+bid,files[n]); if(!r.startsWith('OK')) throw new Error(n+' : '+r); any=true; } }
+    try{ for(const n of order){ if(files[n]==null) continue; const r=await api('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name='+encodeURIComponent(n)+'&backup='+bid,files[n]); if(!r.startsWith('OK')) throw new Error(n+' : '+r+(/refusé/.test(r)?' — le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME':'')); any=true; } }
     catch(e){ if(any){ try{ await api('/api/clean-undo?dir='+encodeURIComponent(MIX.dir)+'&id='+bid+'&txt='+encodeURIComponent(MIX.descriptif),''); }catch(x){} throw new Error((e.message||e)+' (les fichiers déjà écrits ont été remis comme avant)'); } throw e; } }
+  /* mémoire de la page remise à l'identique des fichiers écrits */
+  function memReload(files){ if(files['fxmap.js']){ const w={}; new Function('window',files['fxmap.js'])(w); if(w.FXMAP&&w.FXMAP.phases) FXMAP.phases=w.FXMAP.phases; }
+    if(files['layers.js']){ const a=files['layers.js'].indexOf('{'), b=files['layers.js'].lastIndexOf('}'), o=JSON.parse(files['layers.js'].slice(a,b+1)); LAYERS.base=o.base||[]; LAYERS.mods=o.mods||[]; layersIndex(); } }
   async function refreshUntil(cond){ for(let k=0;k<24;k++){ await sleep(k?600:900); await loadDescriptif(); if(cond()) return true; } return false; }
 
-  /* ----- fenêtre d'avis et bulle avec « Annuler » ----- */
+  /* ----- fenêtres d'avis et bulle avec « Annuler » ----- */
   function toast(msg,bid){ const old=document.getElementById('phToast'); if(old) old.remove(); const d=document.createElement('div'); d.id='phToast';
-    d.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:100020;background:#14141c;color:#dcdce6;border:1px solid #3a3a48;border-radius:9px;padding:9px 14px;font:13px system-ui,sans-serif;box-shadow:0 8px 28px #000b;display:flex;gap:12px;align-items:center;max-width:90vw';
+    d.style.cssText='position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:100020;background:#14141c;color:#dcdce6;border:1px solid #3a3a48;border-radius:9px;padding:9px 14px;font:13px system-ui,sans-serif;box-shadow:0 8px 28px #000b;display:flex;gap:12px;align-items:center;max-width:90vw;line-height:1.45';
     d.innerHTML='<span>'+msg+'</span>'+(bid?'<button class="chip" id="phUndo">Annuler</button>':'')+'<button class="chip" id="phX">×</button>'; document.body.appendChild(d);
-    const close=()=>d.remove(); d.querySelector('#phX').onclick=close; const t=setTimeout(close,14000);
+    const close=()=>d.remove(); d.querySelector('#phX').onclick=close; const t=setTimeout(close,16000);
     if(bid) d.querySelector('#phUndo').onclick=async()=>{ clearTimeout(t); d.querySelector('span').textContent='Annulation…'; const u=await api('/api/clean-undo?dir='+encodeURIComponent(MIX.dir)+'&id='+bid+'&txt='+encodeURIComponent(MIX.descriptif),''); if(u==='ok'){ d.querySelector('span').textContent='Version précédente restaurée : rechargement…'; setTimeout(()=>location.reload(),600); } else d.querySelector('span').textContent='Annulation impossible : '+u; }; }
+  const askBox=(title,msg,okLabel,danger)=>new Promise(res=>{ const o=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:100030;background:#000a;display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif'; o.innerHTML='<div style="background:#14141c;color:#dcdce6;border:1px solid '+(danger?'#6a2a2a':'#3a3a48')+';border-radius:10px;padding:18px 20px;max-width:460px;box-shadow:0 10px 40px #000b"><div style="font-weight:600;font-size:15px;margin-bottom:8px;'+(danger?'color:#ff8a80':'')+'">'+esc(title)+'</div><div style="margin-bottom:14px;line-height:1.5;white-space:pre-line">'+esc(msg)+'</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="chip" id="dgN">Annuler</button><button class="chip" id="dgY" style="'+(danger?'background:#8f2b2b;border-color:#c84a4a':'background:#2b5f8f;border-color:#4a8fc8')+';color:#fff">'+esc(okLabel)+'</button></div></div>'; document.body.appendChild(o); const done=v=>{ o.remove(); res(v); }; o.querySelector('#dgY').onclick=()=>done(true); o.querySelector('#dgN').onclick=()=>done(false); o.addEventListener('pointerdown',e=>{ if(e.target===o) done(false); }); });
+
+  /* ----- numéro de la nouvelle phase (extra : numéros déjà pris par les collaborateurs) ----- */
+  function newLabel(i,extra){ const taken=extra||new Set();
+    if(i===PH.length-1){ const nums=PH.map(p=>p.num).concat([...DELETED]).filter(s=>/^\d+$/.test(s)).map(Number), base=nums.length?Math.max(...nums):0; let n=base+1; while(taken.has(String(n))||DELETED.has(String(n))) n++; return n===base+1?'':String(n); }   /* dernière phase : la numérotation d'origine continue (numéro implicite) */
+    const base=PH[i].num, used=new Set(PH.map(p=>p.num).concat([...DELETED],[...taken])), digitEnd=/\d$/.test(base);
+    const sfx=digitEnd?'bcdefghijklmnopqrstuvwxyz'.split(''):Array.from({length:99},(_,k)=>String(k+1));
+    for(const s of sfx) if(!used.has(base+s)) return base+s;
+    return base+'x'+Date.now().toString(36); }
+  async function remoteNums(){ const m=new Map(); if(!window.aniCheckRemote) return { nums:m, src:'indisponible' }; try{ const g=await window.aniCheckRemote(); (g.pubs||[]).forEach(pb=>(pb.data.phases||[]).forEach(p=>{ if(p.num!==undefined&&!m.has(String(p.num))) m.set(String(p.num),{ user:pb.user, at:pb.data.publishedAt||'' }); })); return { nums:m, src:g.src }; }catch(e){ return { nums:m, src:'erreur' }; } }
 
   /* ----- déplacer le séparateur entre la phase i-1 et la phase i ----- */
   async function moveBoundary(i,tNew){ if(busy) return; busy=true;
     try{ const A=PH[i-1], B=PH[i], tOld=B.start; tNew=Math.round(tNew); if(tNew===tOld) return;
       if(!(tNew>=A.start+1&&tNew<=B.end-1)) throw new Error('chaque phase doit durer au moins 1 s');
       if(Math.abs(A.end-B.start)>.5) throw new Error('les deux phases ne sont pas collées l’une à l’autre');
-      const bid='phase-move-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={};
+      const bid='phase-move-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={}, anch=[[tOld,tNew]];
       let txt=await getTxt(MIX.descriptif); const nl=txt.includes('\r\n')?'\r\n':'\n', lines=txt.split(/\r?\n/);
       const hA=findHdr(lines,A.start), hB=findHdr(lines,B.start); if(hA<0||hB<0) throw new Error('phase introuvable dans le descriptif');
       const mA=hdrRe.exec(lines[hA]), mB=hdrRe.exec(lines[hB]); lines[hA]=hdrLine(A.start,tNew,mA[5]); lines[hB]=hdrLine(tNew,B.end,mB[5]); files[MIX.descriptif]=lines.join(nl);
-      files['fxmap.js']=fxRename(await getTxt('fxmap.js'),mmss(tOld),mmss(tNew));
-      const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersRenamePh(lj,tOld,tNew);
-      const lp=await getTxt('layers-plan.json',true); if(lp) files['layers-plan.json']=planRename(lp,tOld,tNew);
+      files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxRetime(blk,mmss(A.start),anch); return fxRetime(blk,mmss(tOld),anch,mmss(tNew)); });   /* les effets des deux phases suivent la nouvelle limite */
+      const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ o.base.concat(o.mods).forEach(x=>{ if(x.ph===A.start) retime(x,anch); else if(x.ph===tOld){ retime(x,anch); x.ph=tNew; } }); });
+      const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); planKey(o,String(A.start),v=>retime(v,anch)); if(o[String(tOld)]!==undefined){ retime(o[String(tOld)],anch); o[String(tNew)]=o[String(tOld)]; delete o[String(tOld)]; } files['layers-plan.json']=JSON.stringify(o,null,1); }
       const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)) throw new Error('le nombre de phases changerait, rien n’a été modifié');
-      validate(files); await saveAll(files,bid);
-      /* mémoire de la page : clés de phase et calques automatiques suivent le nouveau début */
-      const ph=FXMAP.phases||{}, k0=mmss(tOld), k1=mmss(tNew); if(ph[k0]!==undefined){ ph[k1]=ph[k0]; delete ph[k0]; }
-      (LAYERS.base||[]).concat(LAYERS.mods||[]).forEach(o=>{ if(o.ph===tOld) o.ph=tNew; }); layersIndex();
+      validate(files); await saveAll(files,bid); memReload(files);
       const ok=await refreshUntil(()=>PH[i]&&PH[i].start===tNew);
-      toast(ok?('Séparateur des phases <b>'+esc(phLab(i-1))+'</b> et <b>'+esc(phLab(i))+'</b> : '+mmss(tOld)+' → <b>'+mmss(tNew)+'</b>. Les events n’ont pas bougé.'):'Séparateur déplacé : recharge la page (F5) pour tout voir à jour.',bid);
+      toast(ok?('Séparateur des phases <b>'+esc(phLab(i-1))+'</b> et <b>'+esc(phLab(i))+'</b> : '+mmss(tOld)+' → <b>'+mmss(tNew)+'</b>. Les effets (début / fin d’évolution, fenêtres) suivent la nouvelle limite ; les events n’ont pas bougé.'):'Séparateur déplacé : recharge la page (F5) pour tout voir à jour.',bid);
     }catch(e){ toast('Déplacement impossible : '+esc(e.message||e)); } finally{ busy=false; window.phDragState=null; } }
 
   /* ----- insérer une nouvelle phase en coupant la phase i à l'instant t ----- */
   async function insertPhase(i,t){ if(busy) return; busy=true;
     try{ const P=PH[i]; t=Math.round(t); if(!(t>=P.start+1&&t<=P.end-1)) throw new Error('clique au moins 1 s après le début et 1 s avant la fin de la phase');
-      const label=newLabel(i), n0=PH.length, bid='phase-insert-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={};
+      /* 1) vérification des collaborateurs : mises à jour et numéros déjà pris */
+      const rem=await remoteNums(), taken=new Set(rem.nums.keys()), label0=newLabel(i), label=newLabel(i,taken), notes=[];
+      const impl=String(Math.max(0,...PH.map(p=>p.num).concat([...DELETED]).filter(s=>/^\d+$/.test(s)).map(Number))+1);   /* numéro implicite d'une phase ajoutée à la fin */
+      if(label!==label0){ const was=label0||impl, who=rem.nums.get(was)||{}; const ok=await askBox('Numéro déjà pris','Un collaborateur'+(who.user?' ('+who.user+')':'')+' a déjà créé une phase '+was+'.\nTa nouvelle phase s’appellera '+(label||impl)+'.\nContinuer ?','Créer la phase '+(label||impl),false); if(!ok) return; }
+      if(window.PHMARKED&&window.PHMARKED.has('p'+String(Math.round(P.start)).padStart(5,'0'))) notes.push('Des mises à jour d’un collaborateur existent pour la phase '+esc(P.num)+' : pense à l’updater.');
+      if(rem.src!=='GitHub') notes.push('GitHub injoignable : les numéros de tes collaborateurs n’ont pas pu être vérifiés.');
+      const n0=PH.length, bid='phase-insert-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={}, aP=[[P.end,t]], aN=[[P.start,t]];
       let txt=await getTxt(MIX.descriptif); const nl=txt.includes('\r\n')?'\r\n':'\n', lines=txt.split(/\r?\n/);
       const h=findHdr(lines,P.start); if(h<0) throw new Error('phase introuvable dans le descriptif'); const m=hdrRe.exec(lines[h]); lines[h]=hdrLine(P.start,t,m[5]);
       const e=endOfRegion(lines,h+1), block=[hdrLine(t,P.end,' '+(label?'{'+label+'} ':'')+'Nouvelle phase'),'']; if(e>0&&lines[e-1].trim()!=='') block.unshift('');
       lines.splice(e,0,...block); files[MIX.descriptif]=lines.join(nl);
-      files['fxmap.js']=fxCopy(await getTxt('fxmap.js'),mmss(P.start),mmss(t));
-      let lobj=null, clones=[]; const lj=await getTxt('layers.js',true);
-      if(lj){ const a=lj.indexOf('{'), b=lj.lastIndexOf('}'); lobj=JSON.parse(lj.slice(a,b+1));
-        (lobj.base||[]).forEach(o=>{ if(o.ph===P.start&&(!o.win||o.win.some(w=>w[1]>t))) clones.push(['base',Object.assign(JSON.parse(JSON.stringify(o)),{ ph:t })]); });
-        (lobj.mods||[]).forEach(o=>{ if(o.ph===P.start&&o.t1>t) clones.push(['mods',Object.assign(JSON.parse(JSON.stringify(o)),{ ph:t, id:(o.id||'m')+'_'+t })]); });
-        clones.forEach(([k,o])=>lobj[k].push(o)); files['layers.js']=lj.slice(0,a)+JSON.stringify(lobj)+lj.slice(b+1); }
+      files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxCopy(blk,mmss(P.start),mmss(t)); blk=fxRetime(blk,mmss(P.start),aP); return fxRetime(blk,mmss(t),aN); });   /* la phase d'origine se termine à t ; la nouvelle recopie ses effets, recalés sur sa propre durée */
+      const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ const cl=[]; ['base','mods'].forEach(k=>{ o[k].forEach(x=>{ if(x.ph!==P.start) return; const keep=k==='base'?(!x.win||x.win.some(w=>w[1]>t)):(x.t1>t); if(keep){ const c=JSON.parse(JSON.stringify(x)); c.ph=t; if(k==='mods') c.id=(x.id||'m')+'_'+t; retime(c,aN); cl.push([k,c]); } retime(x,aP); }); }); cl.forEach(([k,c])=>o[k].push(c)); });
+      const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); planKey(o,String(P.start),v=>retime(v,aP)); files['layers-plan.json']=JSON.stringify(o,null,1); }
       const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)+1) throw new Error('le descriptif obtenu est incohérent, rien n’a été modifié');
-      validate(files); await saveAll(files,bid);
-      const ph=FXMAP.phases||{}, k0=mmss(P.start), k1=mmss(t); if(ph[k0]!==undefined) ph[k1]=JSON.parse(JSON.stringify(ph[k0]));
-      if(lobj){ clones.forEach(([k,o])=>{ (LAYERS[k]=LAYERS[k]||[]).push(o); }); layersIndex(); }
-      const ok=await refreshUntil(()=>PH.length===n0+1);
-      const j=PH.findIndex(p=>p.start===t);
-      toast(ok&&j>=0?('Nouvelle phase <b>'+esc(phLab(j))+'</b> à '+mmss(t)+' : elle garde les effets de la phase '+esc(phLab(i))+', rien ne change à l’image.'):'Phase insérée : recharge la page (F5) pour tout voir à jour.',bid);
+      validate(files); await saveAll(files,bid); memReload(files);
+      const ok=await refreshUntil(()=>PH.length===n0+1); const j=PH.findIndex(p=>p.start===t);
+      toast((ok&&j>=0?('Nouvelle phase <b>'+esc(phLab(j))+'</b> à '+mmss(t)+'. Elle recopie les effets de la phase '+esc(phLab(i))+', et les deux phases ont des effets recalés sur leur nouvelle durée : <b>l’image change donc à cet endroit</b> (les events n’ont pas bougé).'):'Phase insérée : recharge la page (F5) pour tout voir à jour.')+(notes.length?'<br>'+notes.join('<br>'):''),bid);
     }catch(e){ toast('Insertion impossible : '+esc(e.message||e)); } finally{ busy=false; } }
-  window.aniInsertPhase=insertPhase; window.aniNewPhaseLabel=newLabel;
+
+  /* ----- supprimer la phase i : elle disparaît, son numéro reste réservé (ligne « // Phases supprimées » du descriptif) ; la phase précédente absorbe sa durée (la suivante pour la toute première) ; les events ne bougent pas ----- */
+  async function deletePhase(i){ if(busy) return; if(PH.length<2){ toast('Impossible : il faut garder au moins une phase.'); return; }
+    const D=PH[i]; const ok=await askBox('Delete phase '+D.num+' — '+D.title,'Êtes-vous sûr(e) ? Cette phase ne sera plus visible, mais son numéro existera toujours (pour éviter les confusions et le décalage des phases suivantes). Action non-annulable, sauf en rechargeant une ancienne version du mix complet.','Delete phase',true); if(!ok) return; busy=true;
+    try{ const first=(i===0), N=first?PH[1]:PH[i-1], n0=PH.length, bid='phase-delete-'+new Date().toISOString().replace(/\D/g,'').slice(0,14), files={};   /* sauvegarde gardée dans clean/backups/<id> (pas proposée comme « Annuler ») */
+      const anch=first?[[N.start,D.start]]:[[D.start,D.end]];   /* la voisine absorbe la durée : ses effets suivent */
+      let txt=await getTxt(MIX.descriptif); const nl=txt.includes('\r\n')?'\r\n':'\n', lines=txt.split(/\r?\n/);
+      const h=findHdr(lines,D.start), hN=findHdr(lines,N.start); if(h<0||hN<0) throw new Error('phase introuvable dans le descriptif');
+      const e=endOfRegion(lines,h+1), keep=[]; for(let k=h+1;k<e;k++){ if(/^\*\d{1,2}:\d{2}/.test(lines[k])){ keep.push(lines[k]); while(k+1<e&&lines[k+1].trim()!==''){ k++; keep.push(lines[k]); } keep.push(''); } }   /* les events (*mm:ss*) de la phase restent dans le descriptif */
+      const mN=hdrRe.exec(lines[hN]); lines[hN]=first?hdrLine(D.start,N.end,mN[5]):hdrLine(N.start,D.end,mN[5]);
+      lines.splice(h,e-h,...keep);
+      const tomb='// Phases supprimées (numéros réservés) : ', ti=lines.findIndex(l=>l.startsWith('// Phases supprimées'));
+      if(ti>=0) lines[ti]=lines[ti].replace(/\s*$/,'')+', '+D.num; else { const f0=lines.findIndex(l=>hdrRe.test(l)); lines.splice(f0<0?0:f0,0,tomb+D.num,''); }
+      files[MIX.descriptif]=lines.join(nl);
+      files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxRemove(blk,mmss(D.start)); return fxRetime(blk,mmss(N.start),anch,first?mmss(D.start):undefined); });
+      const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ ['base','mods'].forEach(k=>{ o[k]=o[k].filter(x=>x.ph!==D.start); }); o.base.concat(o.mods).forEach(x=>{ if(x.ph===N.start){ retime(x,anch); if(first) x.ph=D.start; } }); });
+      const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); delete o[String(D.start)]; planKey(o,String(N.start),v=>retime(v,anch)); if(first&&o[String(N.start)]!==undefined){ o[String(D.start)]=o[String(N.start)]; delete o[String(N.start)]; } files['layers-plan.json']=JSON.stringify(o,null,1); }
+      const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)-1) throw new Error('le descriptif obtenu est incohérent, rien n’a été modifié');
+      validate(files); await saveAll(files,bid); memReload(files);
+      try{ phOverride=null; phZoom=null; }catch(x){}
+      const done=await refreshUntil(()=>PH.length===n0-1);
+      toast(done?('Phase <b>'+esc(D.num)+'</b> supprimée (son numéro reste réservé). '+(first?'La phase suivante':'La phase précédente')+' reprend sa durée et ses effets la suivent ; les events n’ont pas bougé.'):'Phase supprimée : recharge la page (F5) pour tout voir à jour.');
+    }catch(e){ toast('Suppression impossible : '+esc(e.message||e)); } finally{ busy=false; } }
+  window.aniDeletePhase=deletePhase; window.aniInsertPhase=insertPhase; window.aniNewPhaseLabel=newLabel;
 
   /* ----- poignée : survol, glisser, relâcher ----- */
   const BAND0=14, BAND1=32, GRAB=6;
@@ -2743,15 +2919,17 @@ sync3UI();
     for(let i=1;i<PH.length;i++){ if(Math.abs(PH[i-1].end-PH[i].start)>.5) continue; const x=(PH[i].start-VW0)/(VW1-VW0)*r.width; if(Math.abs(px-x)<=GRAB) return i; } return -1; }
   window.phBoundAt=boundAt;
   const timeAt=ev=>{ const r=tl.getBoundingClientRect(); return VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); };
+  /* info-bulle sur la barre colorée : numéro, titre et dernier collaborateur ayant publié cette phase */
+  const bandTip=ev=>{ const r=tl.getBoundingClientRect(), cy=(ev.clientY-r.top)*tl.height/r.height; let txt=''; if(cy>=BAND0&&cy<=BAND1&&PH.length){ const P=PH[phaseAt(timeAt(ev))]; if(P){ const inf=window.aniPubInfo?window.aniPubInfo(P):null; txt='Phase '+P.num+' — '+P.title+(inf?'\nDernière publication : '+inf.user+(inf.at?', le '+String(inf.at).slice(0,10):'')+(inf.version?' (v'+inf.version+')':''):'\nPas de publication connue pour cette phase'); } } if(tl.title!==txt) tl.title=txt; };
   let drag=null; window.phDragState=null; window.phHover=-1;
   tl.addEventListener('pointerdown',ev=>{ if(ev.button!==0||ev.altKey||ev.shiftKey||ev.ctrlKey||ev.metaKey||busy) return; const i=boundAt(ev); if(i<0) return;
     ev.preventDefault(); ev.stopImmediatePropagation(); try{ tl.setPointerCapture(ev.pointerId); }catch(e){} drag={ i, t0:PH[i].start, moved:false, x0:ev.clientX }; window.phDragState={ i, t:PH[i].start, t0:PH[i].start }; },true);
-  tl.addEventListener('pointermove',ev=>{ if(!drag){ const i=boundAt(ev); window.phHover=i; return; } ev.stopImmediatePropagation();
+  tl.addEventListener('pointermove',ev=>{ if(!drag){ window.phHover=boundAt(ev); bandTip(ev); return; } ev.stopImmediatePropagation();
     if(!drag.moved&&Math.abs(ev.clientX-drag.x0)<3) return; drag.moved=true; const i=drag.i; let t=Math.round(timeAt(ev)); t=Math.max(PH[i-1].start+1,Math.min(PH[i].end-1,t)); window.phDragState={ i, t, t0:drag.t0 }; tl.style.cursor='col-resize'; },true);
   const endDrag=ev=>{ if(!drag) return; if(ev.stopImmediatePropagation) ev.stopImmediatePropagation(); const d=drag, s=window.phDragState; drag=null; if(d.moved&&s&&s.t!==d.t0){ moveBoundary(d.i,s.t); } else window.phDragState=null; };
   tl.addEventListener('pointerup',endDrag,true); tl.addEventListener('pointercancel',()=>{ drag=null; window.phDragState=null; },true);
   addEventListener('keydown',ev=>{ if(ev.key==='Escape'&&drag){ drag=null; window.phDragState=null; } });
-  tl.addEventListener('pointerleave',()=>{ window.phHover=-1; });
+  tl.addEventListener('pointerleave',()=>{ window.phHover=-1; tl.title=''; });
 })();
 
 /* clic sur « PHASE X » (gros titre) : même menu que sur la barre colorée ; le titre secondaire n'a pas ce menu */
@@ -2842,7 +3020,7 @@ let _chk=[]; function runSelfCheck(extra){ _chk=selfCheck().concat(extra||[]); l
   b.textContent='⚠ '+_chk.length+' point'+(_chk.length>1?'s':'')+' à vérifier'; b.title='Contrôles automatiques de l\'outil : clique pour le détail'; }
 /* Vérification d'une phase (console du navigateur ou outil d'automatisation) : aniCheckPhase(11) rend toute la phase hors écran et retourne un bilan court :
    erreurs, images invalides, coût par image, effets et events actifs, pulsation sur les kicks (rapport de luminosité « sur le kick / 0,25 s après » : > 1,3 = le dôme pulse), luminosité par tranche de 5 s. */
-window.aniCheckPhase=function(n){ const P=PH[n-1]; if(!P) return { erreur:'phase inconnue' }; const errs=[], fx=new Set(), cost=[], lum=[]; let bad=0;
+window.aniCheckPhase=function(n){ const P=PH.find(p=>String(p.num)===String(n)); if(!P) return { erreur:'phase inconnue (numéro affiché : 3, 35b…)' };   /* n = numéro AFFICHÉ de la phase (phLab), pas son rang */ const errs=[], fx=new Set(), cost=[], lum=[]; let bad=0;
   const mean=t=>{ computeBuf(t); let s=0; for(let k=0;k<buf.length;k++){ const v=buf[k]; if(v!==v){ bad++; break; } s+=v; } return s/buf.length*GAIN; };
   for(let t=P.start;t<P.end;t+=.2){ try{ const t0=performance.now(), m=mean(t); cost.push(performance.now()-t0); activeFx(t,phaseAt(t)).forEach(a=>{ if(!a.off) fx.add(a.fx.n); }); const k=Math.floor((t-P.start)/5); lum[k]=Math.max(lum[k]||0,m); }catch(e){ errs.push(mmss(t)+' '+e.message); if(errs.length>5) break; } }
   cost.sort((a,b)=>a-b); const kk=[]; for(let i=0;i<BT.kick.length;i++){ const x=BT.kick[i]; if(x>=P.start+1&&x<P.end-1) kk.push(x); } const st=Math.max(1,Math.floor(kk.length/40)), rat=[];

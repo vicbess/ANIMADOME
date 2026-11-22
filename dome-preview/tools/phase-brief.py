@@ -14,11 +14,19 @@ def mms(t): return '%d:%02d' % (int(t) // 60, int(t) % 60)
 def main():
     mix = os.path.abspath(sys.argv[1]); arg = sys.argv[2]
     dj = json.load(open(os.path.join(mix, 'descriptif.json'), encoding='utf-8-sig')); ph = dj['phases']
+    # numéro AFFICHÉ de chaque phase (3, 35b…) : celui du descriptif ({35b}) ou le rang parmi les phases sans numéro, en sautant les numéros supprimés (même règle que la page)
+    dele = set(str(d) for d in dj.get('deleted', [])); nn = 0; nums = []
+    for p0 in ph:
+        if p0.get('num'): nums.append(str(p0['num']))
+        else:
+            nn += 1
+            while str(nn) in dele: nn += 1
+            nums.append(str(nn))
     if ':' in arg: m_, s_ = arg.split(':'); t = int(m_) * 60 + float(s_); idx = next(i for i, p in enumerate(ph) if p['start'] <= t < p['end'])
-    else: idx = int(arg) - 1
+    else: idx = nums.index(str(arg))
     p = ph[idx]; a, b = float(p['start']), float(p['end'])
     A = rd(os.path.join(mix, 'analysis2.js')); S = rd(os.path.join(mix, 'stems.js')) if os.path.exists(os.path.join(mix, 'stems.js')) else {}
-    L = ['# Fiche rythmique — phase %d [%s → %s] %s' % (idx + 1, mms(a), mms(b), p.get('title', '')), '']
+    L = ['# Fiche rythmique — phase %s [%s → %s] %s' % (nums[idx], mms(a), mms(b), p.get('title', '')), '']
     if p.get('text'): L += ['**Intention :** ' + ' '.join(str(p['text']).split())[:400], '']
     if p.get('audio'): L += ['**Son (descriptif) :** ' + ' '.join(str(p['audio']).split())[:300], '']
     env = lambda k: np.array(S[k]['v'], float) if k in S and isinstance(S[k], dict) else None
@@ -90,6 +98,6 @@ def main():
     L += ['', '## Trous d\'export', (', '.join('%s → %s' % (mm(x), mm(y)) for x, y in gaps) + ' — analysés sur le mix complet (fill-gaps.py)') if gaps else ('aucun' if 'gaps' in A else 'non vérifié : lancer tools/fill-gaps.py --list')]
     ev = [e for e in dj.get('events', []) if a <= e['t'] < b]
     L += ['', '## Events écrits dans le descriptif', ', '.join('%s %s' % (mms(e['t']), str(e.get('text', '')).split(':')[0][:24]) for e in ev) or 'aucun', '']
-    txt = '\n'.join(L); od = os.path.join(mix, 'briefs'); os.makedirs(od, exist_ok=True); fn = os.path.join(od, 'phase-%02d.md' % (idx + 1)); open(fn, 'w', encoding='utf-8').write(txt); print(txt); print('→', fn)
+    txt = '\n'.join(L); od = os.path.join(mix, 'briefs'); os.makedirs(od, exist_ok=True); fn = os.path.join(od, 'phase-%s.md' % (nums[idx].zfill(2) if nums[idx].isdigit() else nums[idx])); open(fn, 'w', encoding='utf-8').write(txt); print(txt); print('→', fn)
 
 if __name__ == '__main__': main()

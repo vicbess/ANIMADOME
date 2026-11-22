@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.5.1 — 2026-11-22
+
+- Phases : les EFFETS suivent les limites. Déplacer un séparateur, insérer ou supprimer une phase recale les temps d'effets ancrés sur les bornes de la phase (début / fin d'évolution, fenêtres, bornes des courbes) ; les temps accrochés au son et les events ne bougent pas. Correction : l'insertion d'une phase ne laisse pas l'image inchangée (les effets des deux phases sont recalés sur leur nouvelle durée).
+- Phases : créer une phase relit les publications des collaborateurs : numéro déjà pris évité avec avertissement, rappel si des mises à jour existent. Survol d'une phase : info-bulle avec son titre et le dernier collaborateur qui l'a publiée.
+- Phases : bouton « Delete phase » (confirmation, non annulable) : la phase disparaît, son numéro reste réservé, la phase précédente reprend sa durée et ses effets la suivent ; les events ne bougent pas.
+- Phases : un numéro purement numérique imposé ({36}) fait continuer la numérotation ; phase-brief.py et aniCheckPhase prennent le numéro affiché (35b…), plus le rang.
+- Messages d'erreur plus clairs à l'enregistrement des fichiers de phases ; un ancien serveur local demande d'être relancé.
+- Menu de la barre des phases : s'ouvre au-dessus du clic quand il manque de la place en bas.
+
 ## v2.5.0 — 2026-11-22
 
 - Phases : poignée sur la limite de deux phases (barre colorée de la timeline) pour changer leur durée à la souris. Descriptif, fxmap.js et calques automatiques suivent ; les events ne bougent pas ; impossible de supprimer ou de réordonner une phase ; bulle « Annuler ».
