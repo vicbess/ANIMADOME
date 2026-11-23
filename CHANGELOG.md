@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.6.0 — 2026-11-23
+
+- Courbes d'animation : chaque effet ou event peut avoir une courbe de luminosité (icône de courbe dans le journal, rouge quand elle existe) ; une seule courbe est éditable à la fois, les autres restent tracées en noir. Clic sur la ligne = clé, tirer = déplacer, Alt+clic = supprimer ; clic sur une clé = roue des couleurs qui part de la couleur de l'effet. Le gain agit sur tous les effets (jusqu'à 150 % pour amplifier). La courbe suit l'event quand on le déplace, l'étire ou le duplique, et le séparateur de phase quand on le déplace. Aucune courbe n'existe tant qu'on n'a pas posé de clé. Enregistrées dans mixes/<mix>/curves.json (serveur local à relancer), publiées et récupérées avec les phases.
+- Timeline : Vue Phase avec cadre blanc en surbrillance, barre colorée des phases 25 % plus haute, fond noir pur, délimitations blanches d'une phase en Vue Piste zoomée ; deux crans de molette pour entrer / sortir de la Vue Phase ; le bouton affiche la vue active ; les poignées de limites de phases sont réservées à la Vue Piste et demandent confirmation.
+- Mise à l'échelle : quand la timeline grandit (Vue Phase, mode courbe), le reste de l'interface rétrécit d'autant : plus de barre de défilement, les raccourcis du bas restent visibles.
+- Events : le nom d'un event réagit comme sa tirette (déplacer, Maj+glisser dupliquer, Alt+clic supprimer) ; tout event s'allonge / se raccourcit avec sa poignée de fin (ralenti calé sur la bande, les flashs se répètent) ; déplaçables en Vue Piste zoomée ; la couche Events décochée les rend insaisissables ; « Rien » éteint tout le dôme, events compris.
+- Journal : chaque animation a son interrupteur ⏻ (gris clair dans la timeline quand elle est coupée ; ses boutons restent accessibles après un on/off) et une description au survol ; le journal garde ses trois lignes visibles.
+- Event Bank : un clic sur un effet le joue toujours (Fuite réparé, Course de barres visible, effets qui agissent sur une lumière existante joués sur la scène) ; nouveau bouton « Couleur de l'effet » (teinte et saturation) appliqué par « + Ajouter ».
+- Vues 2D / 3D : une liste GéoLists ou une sélection active n'affiche plus que ses barres ; « Tout désélectionner » devient blanc ; case « Patron visible » (décochée par défaut) pour les traits gris du dôme éteint.
+- Cinematic : aucune Pénombre (règle de l'auteur) ; prototypes « squelette fantôme » et « sillage » disponibles (CINE.ghost, CINE.trail), désactivés par défaut.
+- Effets : Pénombre refaite sans masque spatial, réglages ct de Pulsation audio, Braises et Vagues ; Bassins répartis uniformément sur les flocons ; nouvel event EmptyBars ; glitchs aléatoires de GeoPulse ; Gerbes calé sur la durée de sa bande ; trois events oiseaux (Parade, Colibri, Duo) et passe contraste de SYLVASONIC.
+- Divers : numéro de version centré au-dessus de PUBLISH ; relecture de code (publication qui marquait toutes les phases modifiées, hit-test des courbes, events de banque étirables).
+
 ## v2.5.1 — 2026-11-22
 
 - Phases : les EFFETS suivent les limites. Déplacer un séparateur, insérer ou supprimer une phase recale les temps d'effets ancrés sur les bornes de la phase (début / fin d'évolution, fenêtres, bornes des courbes) ; les temps accrochés au son et les events ne bougent pas. Correction : l'insertion d'une phase ne laisse pas l'image inchangée (les effets des deux phases sont recalés sur leur nouvelle durée).
