@@ -51,6 +51,18 @@
     polling=false; const last=info.job; await refresh(); if(info){ info.job=last; renderJob(); }
   }
 
+  /* ---------- notice (onglet et fenêtre « Select Audio files ») ---------- */
+  const NOTICE='<details class="am-notice" style="margin-top:8px;font-size:12px;line-height:1.5"><summary style="cursor:default;font-weight:600">Notice ambisonie : quoi convertir, quand séparer en stems</summary>'
+    +'<p>La conversion écrit un seul fichier qui décrit <b>d’où vient chaque son</b> autour du public ; le décodage vers les enceintes se fait ensuite.</p>'
+    +'<p>Elle est utile quand un son peut avoir sa propre place ou son propre mouvement.</p><ul style="padding-left:18px;margin:4px 0">'
+    +'<li><b>Bruitages</b> (explosions, cristaux, lave) : <b>ne pas séparer en stems</b>, les placer tels quels. C’est le plus gros gain.</li>'
+    +'<li><b>Échos, ambiances, nappes</b> : pas de stems, larges tout autour.</li>'
+    +'<li><b>Musique</b> : stems seulement pour placer la voix ou des instruments à part.</li>'
+    +'<li><b>Basses et kick</b> : centrés, l’oreille situe mal le grave.</li></ul>'
+    +'<p>Les stems (Demucs) sont faits pour la musique : sur des bruitages ils répartissent le son au hasard et l’abîment. Ne pas cocher à la fois un fichier et ses stems, ni les pistes séparées et le mix complet : le son compterait deux fois.</p></details>';
+  new MutationObserver(()=>{ const m=document.getElementById('verModal'), h=m&&m.querySelector('.vm-h b'), b=m&&m.querySelector('.vm-b');
+    if(b&&h&&h.textContent==='Select Audio files'&&!b.querySelector('.am-notice')) b.insertAdjacentHTML('beforeend',NOTICE); }).observe(document.body,{ childList:true });
+
   /* ---------- fenêtre ---------- */
   const css=document.createElement('style');
   css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:block;flex:1;min-height:0;overflow:auto} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
@@ -84,7 +96,7 @@
       });
       h+='<div class="am-r"><button class="chip" data-a="add" title="Ajouter un fichier son (WAV, FLAC, MP3) ; il reste à sa place, rien n’est copié">+ Ajouter un fichier</button></div>';
       h+='<div class="am-t"><div class="am-r"><label title="Ordre 2 = 9 canaux (conseillé pour le dôme)">ordre <select data-g="order">'+[1,2,3].map(o=>'<option value="'+o+'"'+(+S.order===o?' selected':'')+'>'+o+' ('+((o+1)*(o+1))+' canaux)</option>').join('')+'</select></label>'
-        +'<label title="Largeur de la répartition stéréo autour du dôme (1,5 = réglage de Benoît Maillet)">ouverture '+num('spread',S.spread,0.1,0,2,'data-g="spread"')+'</label><label title="Hauteur atteinte par la répartition stéréo (0 = horizon seul)">hauteur° '+num('height',S.height,5,0,90,'data-g="height"')+'</label></div>'
+        +'<label title="Arc couvert autour du public par la répartition stéréo. Conseillé pour l’immersion : 270° (réglage de Benoît Maillet), à confirmer à l’écoute. Jusqu’à 360° les côtés sont plus présents, mais un son placé au milieu de la stéréo (voix, kick) ne s’entend presque plus derrière.">ouverture° '+num('spread',Math.round(S.spread*180),15,0,360,'data-g="spread"')+'</label><label title="Hauteur atteinte par la répartition stéréo : 0 = horizon seul, 90 = jusqu’au sommet. 60 par défaut ; 90 reste à comparer à l’écoute.">hauteur° '+num('height',S.height,5,0,90,'data-g="height"')+'</label></div>'
         +'<div class="am-r"><label title="Où est l’avant du dôme (degrés, + = vers la gauche)">avant° '+num('front',S.front,5,-180,180,'data-g="front"')+'</label><label title="Gain de sortie (0,45 ≈ niveau de l’encodeur d’origine)">gain '+num('gain',S.gain,0.05,0,2,'data-g="gain"')+'</label>'
         +'<label>format <select data-g="format"><option value="wv"'+(S.format==='wv'?' selected':'')+'>WavPack sans perte (.wv)</option><option value="wav"'+(S.format==='wav'?' selected':'')+'>WAV 24 bits</option></select></label></div></div>';
       h+='<div class="am-t"><div class="am-r"><button class="chip am-go" data-a="encode" title="Écrit le fichier ambisonique (ambiX) et le guide dans mixes/'+esc(slug)+'/ambisonie/">Encoder'+warn('ffmpeg','La compression WavPack nécessite ffmpeg')+'</button><button class="chip" data-a="guide" title="Recalcule seulement le guide visuel, sans écrire le fichier ambisonique">Guide seul</button><button class="chip" data-a="open" title="Ouvrir le dossier des résultats">Dossier</button>'
@@ -94,6 +106,7 @@
       if(!info.encoder) h+='<div style="color:#ff6b6b">Encodeur absent : lance Ambisonie\\ambisonic\\build-cli.ps1 une fois.</div>';
       h+='</div>';
     }
+    h+=NOTICE.replace('<details ',win.querySelector('.am-notice[open]')?'<details open ':'<details ');
     h+='<div class="am-m" style="margin-top:6px">Encodeur stéréo → ambisonie : Benoît Maillet (<a href="https://github.com/BimBim134/ambisonic" target="_blank" rel="noopener" style="color:inherit">BimBim134/ambisonic</a>).</div>';
     const sc=win.scrollTop; win.innerHTML=h; win.scrollTop=sc; renderJob(); if(window.toolApply) toolApply();
   }
@@ -122,7 +135,7 @@
   }
   function onChange(e){
     const el=e.target, g=el.dataset.g, k=el.dataset.k, row=el.closest('[data-i]');
-    if(g){ S[g]=(g==='format')?el.value:+el.value; save(); return; }
+    if(g){ S[g]=(g==='format')?el.value:g==='spread'?+el.value/180:+el.value; save(); return; }
     if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; save(); if(k==='on'||k==='mode') render(); }
   }
   /* ---------- onglet du panneau de droite ---------- */
@@ -190,7 +203,21 @@
       }
     }
   }
-  function pos(az,el){ const rad=Math.cos(el*D2R)*R*0.96; return [CENTER.x-Math.sin(az*D2R)*rad, CENTER.y-Math.cos(az*D2R)*rad]; }
+  /* direction -> point de la vue 2D, d'après la vraie géométrie (modèle de la vue 3D), vue depuis des oreilles à 1,4 m du sol
+     (hauteur de la 1re rangée de LEDs : c'est l'horizon). Table élévation -> rayon à l'écran, tirée des sommets du dôme. */
+  const EAR=1.4; let elMap=null;
+  function elRadius(el){
+    if(!elMap){
+      const V3=dome3D().V3, earY=-(D3.H-D3.R)/D3.R+EAR/D3.R;
+      const pts=V.map((v,i)=>[Math.atan2(V3[i][1]-earY,Math.hypot(V3[i][0],V3[i][2]))/D2R, Math.hypot(v[0]-CENTER.x,v[1]-CENTER.y)]).sort((a,b)=>a[0]-b[0]);
+      elMap=[]; for(const p of pts){ const last=elMap[elMap.length-1]; if(last&&p[0]-last[0]<2){ last[1]=(last[1]+p[1])/2; } else elMap.push(p.slice()); }
+      for(let i=1;i<elMap.length;i++) elMap[i][1]=Math.min(elMap[i][1],elMap[i-1][1]);
+      elMap.push([90,0]);
+    }
+    let i=0; while(i<elMap.length-2&&elMap[i+1][0]<el) i++; const A=elMap[i], B=elMap[i+1], u=Math.max(0,Math.min(1,(el-A[0])/((B[0]-A[0])||1)));
+    return A[1]+(B[1]-A[1])*u;
+  }
+  function pos(az,el){ const rad=elRadius(el); return [CENTER.x-Math.sin(az*D2R)*rad, CENTER.y-Math.cos(az*D2R)*rad]; }
   function draw(){
     requestAnimationFrame(draw);
     const b2=document.getElementById('b2d'), gv=document.getElementById('geoViewBtn');
@@ -213,7 +240,7 @@
     }
     ox.globalAlpha=1; ox.globalCompositeOperation='source-over';
     if(tot>1e-6){ ox.beginPath(); ox.arc(sx/tot,sy/tot,13,0,2*Math.PI); ox.strokeStyle='#fff'; ox.lineWidth=2.5; ox.stroke(); }
-    ox.fillStyle='#aab0c4'; ox.font='600 13px sans-serif'; ox.textAlign='left'; ox.fillText('▲ AVANT = haut (azimut 0)', 10, over.height-10);
+    ox.fillStyle='#aab0c4'; ox.font='600 13px sans-serif'; ox.textAlign='left'; ox.fillText('▲ AVANT = haut (azimut 0) · horizon = 1re rangée de LEDs', 10, over.height-10);
   }
   requestAnimationFrame(draw);
   if(guideOn) refresh();
