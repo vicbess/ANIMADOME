@@ -1,5 +1,7 @@
 ﻿# Fenêtre « Ambisonie » de la page : appelé par serve.ps1 (route /api/rec-ambi?do=...&mix=...).
 #   list    : sources, réglages enregistrés, résultats et travail en cours (JSON)
+#   plan    : { convert, stems } sur l'entrée standard ; conversion à faire à la fin de la prochaine analyse
+#   auto    : (appelé par run-analysis.ps1) lance la conversion avec les réglages enregistrés
 #   start   : réglages reçus sur l'entrée standard ; lance l'encodage (ou le guide seul) en arrière-plan
 #   stems   : { "path": "..." } sur l'entrée standard ; sépare le fichier en 4 stems (Demucs) en arrière-plan
 #   status  : avancement du travail en cours (JSON)
@@ -89,25 +91,56 @@ function Start-Job2($type, $job) {
   [Console]::Out.Write('OK')
 }
 
-if ($Do -eq 'list') {
+function Get-Saved { $t = Read-Text (Join-Path $ambi 'reglages.json'); if ($t) { return $t | ConvertFrom-Json }; return $null }
+function Get-Sources($saved) {
   $mj = Read-Text (Join-Path $mixDir 'mix.json') | ConvertFrom-Json
   $sources = @()
-  $tracks = Join-Path $mixDir 'tracks'
-  if (Test-Path -LiteralPath $tracks) { Get-ChildItem -LiteralPath $tracks -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'pistes' } }
+  foreach ($d in @((Join-Path $mixDir 'tracks'), (Join-Path $ambi 'pistes'))) {
+    if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'pistes' } }
+  }
   $stems = Join-Path $ambi 'stems'
   if (Test-Path -LiteralPath $stems) { Get-ChildItem -LiteralPath $stems -Recurse -File -Filter *.wav | ForEach-Object { $sources += Source-Info $_.FullName 'stems' } }
   if ($mj.audio) { $sources += Source-Info $mj.audio 'mix' }
-  $saved = $null; $t = Read-Text (Join-Path $ambi 'reglages.json'); if ($t) { $saved = $t | ConvertFrom-Json }
-  if ($saved) {   # fichiers ajoutés à la main (ou disparus) : gardés dans la liste
+  if ($saved) {   # fichiers ajoutés à la main : gardés dans la liste
     $known = @($sources | ForEach-Object { $_.path })
-    foreach ($tr in @($saved.tracks)) { if ($tr.path -and ($known -notcontains $tr.path)) { $sources += Source-Info $tr.path 'ajoutés' } }
+    foreach ($tr in @($saved.tracks)) { if ($tr.path -and ($known -notcontains $tr.path) -and ($tr.path -notmatch '^(tracks|ambisonie/pistes)/')) { $sources += Source-Info $tr.path 'ajoutés' } }
   }
+  return $sources
+}
+
+# Écrit la scène à partir des réglages et lance l'encodage ; renvoie 'OK' ou 'KO ...'
+function Start-Encode($u) {
+  if (-not (Test-Path -LiteralPath $encoder)) { return 'KO encodeur absent : lance Ambisonie\ambisonic\build-cli.ps1' }
+  if (Job-Running) { return 'KO un travail ambisonique est déjà en cours' }
+  $list = @()
+  foreach ($tr in @($u.tracks)) {
+    if (-not $tr.on) { continue }
+    $full = To-Full $tr.path
+    if (-not (Test-Path -LiteralPath $full)) { return "KO fichier introuvable : $($tr.path)" }
+    $e = [ordered]@{ file = $full; gain = [double]$tr.gain }
+    if ($tr.mode -eq 'fixed') { $e.az = [double]$tr.az; $e.el = [double]$tr.el; $e.width = [double]$tr.width }
+    elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
+    $list += $e
+  }
+  if (-not $list.Count) { return 'KO aucune piste cochée' }
+  $order = [int]$u.order; $fmt = 'wv'; if ($u.format -eq 'wav') { $fmt = 'wav' }
+  $mode = 'around'; if ($u.mode -eq 'front') { $mode = 'front' }
+  $scene = [ordered]@{ order = $order; mode = $mode; spread = [double]$u.spread; height = [double]$u.height; front = [double]$u.front; gain = [double]$u.gain; tracks = @($list) }
+  Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $scene -Depth 8)
+  Start-Job2 'encode' @{ guideOnly = [bool]$u.guideOnly; format = $fmt; name = "$Mix-ambix-o$order" }
+  return 'OK'
+}
+
+if ($Do -eq 'list') {
+  $saved = Get-Saved
+  $sources = @(Get-Sources $saved)
+  $plan = $null; $t = Read-Text (Join-Path $ambi 'apres-analyse.json'); if ($t) { $plan = $t | ConvertFrom-Json }
   $scene = $null; $t = Read-Text (Join-Path $ambi 'scene.json'); if ($t) { $scene = $t | ConvertFrom-Json }
   $outputs = @()
   if (Test-Path -LiteralPath $ambi) { Get-ChildItem -LiteralPath $ambi -File | Where-Object { ($_.Extension -eq '.wv' -or $_.Extension -eq '.wav') -and $_.Name -notmatch '\.part\.' } | ForEach-Object { $outputs += @{ name = $_.Name; mb = [Math]::Round($_.Length / 1MB); date = $_.LastWriteTime.ToString('dd/MM HH:mm') } } }
   $guide = Join-Path $ambi 'ambi-guide.js'
   $stamp = 0; if (Test-Path -LiteralPath $guide) { $stamp = (Get-Item -LiteralPath $guide).LastWriteTimeUtc.Ticks }
-  Out-Json @{ dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
+  Out-Json @{ plan = $plan; dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
   exit 0
 }
 
@@ -124,29 +157,49 @@ if ($Do -eq 'cancel') {
   [Console]::Out.Write('OK'); exit 0
 }
 
+if ($Do -eq 'plan') {
+  $u = Read-Body | ConvertFrom-Json
+  $f = Join-Path $ambi 'apres-analyse.json'
+  if ($u.convert) { New-Item -ItemType Directory -Force $ambi | Out-Null; Write-Text $f (ConvertTo-Json @{ convert = $true; stems = [bool]$u.stems }) }
+  else { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+  [Console]::Out.Write('OK'); exit 0
+}
+
 if ($Do -eq 'start') {
   $body = Read-Body
   $u = $body | ConvertFrom-Json
-  if (-not (Test-Path -LiteralPath $encoder)) { [Console]::Out.Write('KO encodeur absent : lance Ambisonie\ambisonic\build-cli.ps1'); exit 0 }
   New-Item -ItemType Directory -Force $ambi | Out-Null
   Write-Text (Join-Path $ambi 'reglages.json') $body
   if ($u.saveOnly) { [Console]::Out.Write('OK'); exit 0 }
-  if (Job-Running) { [Console]::Out.Write('KO un travail ambisonique est déjà en cours'); exit 0 }
-  $list = @()
-  foreach ($tr in @($u.tracks)) {
-    if (-not $tr.on) { continue }
-    $full = To-Full $tr.path
-    if (-not (Test-Path -LiteralPath $full)) { [Console]::Out.Write("KO fichier introuvable : $($tr.path)"); exit 0 }
-    $e = [ordered]@{ file = $full; gain = [double]$tr.gain }
-    if ($tr.mode -eq 'fixed') { $e.az = [double]$tr.az; $e.el = [double]$tr.el; $e.width = [double]$tr.width }
-    elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
-    $list += $e
+  $r = Start-Encode $u
+  if ($r -ne 'OK') { [Console]::Out.Write($r) }   # en cas de succès, Start-Job2 a déjà répondu OK
+  exit 0
+}
+
+if ($Do -eq 'auto') {
+  New-Item -ItemType Directory -Force $ambi | Out-Null
+  $saved = Get-Saved
+  $byPath = @{}
+  if ($saved) { foreach ($tr in @($saved.tracks)) { $byPath[($tr.path -replace '^tracks/', 'ambisonie/pistes/')] = $tr } }
+  $src = @(Get-Sources $saved | Where-Object { -not $_.missing })
+  $split = @($src | Where-Object { $_.group -eq 'stems' } | ForEach-Object { Split-Path -Leaf (Split-Path -Parent (To-Full $_.path)) })
+  $hasSep = @($src | Where-Object { $_.group -eq 'pistes' -or $_.group -eq 'stems' }).Count -gt 0
+  $tracks = @()
+  foreach ($s in $src) {
+    $t = $byPath[$s.path]
+    $on = $true; if ($s.group -eq 'mix') { $on = -not $hasSep } elseif ($t) { $on = [bool]$t.on }
+    if ($s.group -ne 'stems' -and ($split -contains [IO.Path]::GetFileNameWithoutExtension((To-Full $s.path)))) { $on = $false }   # remplacé par ses stems
+    $e = @{ path = $s.path; on = $on; mode = 'stereo'; az = 0; el = 30; width = 60; gain = 1 }
+    if ($t) { foreach ($k in 'mode', 'az', 'el', 'width', 'gain', 'traj') { if ($null -ne $t.$k) { $e[$k] = $t.$k } } }
+    $tracks += $e
   }
-  if (-not $list.Count) { [Console]::Out.Write('KO aucune piste cochée'); exit 0 }
-  $order = [int]$u.order; $fmt = 'wv'; if ($u.format -eq 'wav') { $fmt = 'wav' }
-  $scene = [ordered]@{ order = $order; spread = [double]$u.spread; height = [double]$u.height; front = [double]$u.front; gain = [double]$u.gain; tracks = @($list) }
-  Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $scene -Depth 8)
-  Start-Job2 'encode' @{ guideOnly = [bool]$u.guideOnly; format = $fmt; name = "$Mix-ambix-o$order" }
+  $g = @{ order = 2; mode = 'around'; spread = 1.5; height = 60; front = 0; gain = 0.45; format = 'wv' }
+  if ($saved) { foreach ($k in @($g.Keys)) { if ($null -ne $saved.$k) { $g[$k] = $saved.$k } } }
+  $g.tracks = $tracks
+  $body = ConvertTo-Json $g -Depth 8
+  Write-Text (Join-Path $ambi 'reglages.json') $body
+  $r = Start-Encode ($body | ConvertFrom-Json)
+  if ($r -ne 'OK') { [Console]::Out.Write($r) }
   exit 0
 }
 
