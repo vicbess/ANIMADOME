@@ -439,7 +439,19 @@ public static class Srv {
     return null;
   }
   static string CleanName(string s, string dflt) { if (s == null) return dflt; StringBuilder b = new StringBuilder(); foreach (char ch in s) { if (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_') b.Append(ch); } return b.Length == 0 ? dflt : b.ToString(); }
+  static string Ambi(HttpListenerContext c, string root) {   // fenêtre « Ambisonie » : toute la logique est dans tools/ambi.ps1
+    var q = c.Request.QueryString; string act = CleanName(q["do"], "list"), mix = CleanName(q["mix"], ""), ff = FindFfmpeg();
+    if (act == "run") return "KO action refusée";
+    var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "ambi.ps1") + "\" -Do " + act + (mix.Length > 0 ? " -Mix " + mix : "") + (ff != null ? " -Ffmpeg \"" + ff + "\"" : ""));
+    psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.StandardOutputEncoding = Encoding.UTF8;
+    using (var p = System.Diagnostics.Process.Start(psi)) {
+      byte[] body; using (var ms = new MemoryStream()) { c.Request.InputStream.CopyTo(ms); body = ms.ToArray(); }
+      p.StandardInput.BaseStream.Write(body, 0, body.Length); p.StandardInput.Close();
+      string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(300000); return o.Trim();
+    }
+  }
   static string RecHandle(HttpListenerContext c, string ap, string root) {
+    if (ap == "/api/rec-ambi") { try { return Ambi(c, root); } catch (Exception ex) { return "KO " + ex.Message; } }
     lock (_recLock) {
       var q = c.Request.QueryString; var inv = System.Globalization.CultureInfo.InvariantCulture;
       if (ap == "/api/rec-start") {

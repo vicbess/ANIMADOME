@@ -5418,5 +5418,6 @@ loadDescriptif().then(()=>{ if(window.REC_ID){ recChildBoot(); return; } request
 setInterval(()=>{ if(!document.hidden) loadDescriptif(); },12000);   /* relecture du descriptif et des events (modifiés par l'assistant) : 12 s, onglet visible seulement */
 addEventListener('visibilitychange',()=>{ if(!document.hidden&&!window.REC_ID) loadDescriptif(); });   /* au retour sur l'onglet : relecture immédiate */
 </script>
+<script src="ambisonie.js"></script>
 </body>
 </html>

@@ -1,0 +1,219 @@
+﻿# Fenêtre « Ambisonie » de la page : appelé par serve.ps1 (route /api/rec-ambi?do=...&mix=...).
+#   list    : sources, réglages enregistrés, résultats et travail en cours (JSON)
+#   start   : réglages reçus sur l'entrée standard ; lance l'encodage (ou le guide seul) en arrière-plan
+#   stems   : { "path": "..." } sur l'entrée standard ; sépare le fichier en 4 stems (Demucs) en arrière-plan
+#   status  : avancement du travail en cours (JSON)
+#   cancel  : arrête le travail en cours
+#   pick    : boîte de dialogue Windows « choisir un fichier son »
+#   run     : (interne) le travail lui-même
+# Encodeur stéréo -> ambisonie : Benoît Maillet (BimBim134/ambisonic), adapté au dôme.
+param([Parameter(Mandatory)][string]$Do, [string]$Mix = '', [string]$Ffmpeg = '')
+$ErrorActionPreference = 'Stop'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = $utf8
+$root = Split-Path -Parent $PSScriptRoot
+$encoder = Join-Path (Split-Path -Parent $root) 'Ambisonie\ambisonic\bin\ambisonic.exe'
+$audioExt = @('.wav', '.flac', '.mp3')
+
+function Out-Json($o) { [Console]::Out.Write((ConvertTo-Json $o -Depth 8 -Compress)) }
+function Read-Body {
+  $r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
+  return $r.ReadToEnd().TrimStart([char]0xFEFF)
+}
+function Read-Text($p) { if (Test-Path -LiteralPath $p) { return [IO.File]::ReadAllText($p, $utf8) }; return '' }
+function Write-Text($p, $t) { [IO.File]::WriteAllText($p, $t, $utf8) }
+
+if ($Do -eq 'pick') {
+  $scr = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false; `$f = New-Object System.Windows.Forms.Form; `$f.TopMost = `$true; `$f.ShowInTaskbar = `$false; `$f.Opacity = 0; `$f.StartPosition = 'CenterScreen'; `$f.Show(); `$f.Activate(); `$d = New-Object System.Windows.Forms.OpenFileDialog; `$d.Title = 'Piste a spatialiser'; `$d.Filter = 'Son (*.wav;*.flac;*.mp3)|*.wav;*.flac;*.mp3'; `$d.Multiselect = `$true; if (`$d.ShowDialog(`$f) -eq 'OK') { [Console]::Out.Write((`$d.FileNames -join '|')) }"
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scr))
+  & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand $enc
+  exit 0
+}
+
+if (-not ($Mix -match '^[\p{L}\p{Nd}_-]+$')) { [Console]::Out.Write('KO mix manquant'); exit 0 }
+$mixDir = Join-Path (Join-Path $root 'mixes') $Mix
+if (-not (Test-Path -LiteralPath $mixDir)) { [Console]::Out.Write('KO mix introuvable'); exit 0 }
+$ambi = Join-Path $mixDir 'ambisonie'
+$jobFile = Join-Path $ambi 'job.json'
+$logFile = Join-Path $ambi 'job.log'
+$doneFile = Join-Path $ambi 'job.done'
+
+# chemin d'un fichier du mix -> relatif au dossier du mix (barres obliques) ; sinon chemin complet
+function To-Rel($p) {
+  $full = [IO.Path]::GetFullPath($p); $base = [IO.Path]::GetFullPath($mixDir) + '\'
+  if ($full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $full.Substring($base.Length).Replace('\', '/') }
+  return $full
+}
+function To-Full($p) {
+  $w = ([string]$p).Replace('/', '\')
+  if ([IO.Path]::IsPathRooted($w)) { return $w }
+  return Join-Path $mixDir $w
+}
+function Source-Info($p, $group) {
+  $full = To-Full $p; $ok = Test-Path -LiteralPath $full
+  $label = [IO.Path]::GetFileNameWithoutExtension($full)
+  if ($group -eq 'stems') { $label = (Split-Path -Leaf (Split-Path -Parent $full)) + ' / ' + $label }
+  $mb = 0; if ($ok) { $mb = [Math]::Round((Get-Item -LiteralPath $full).Length / 1MB) }
+  return @{ path = (To-Rel $full); label = $label; group = $group; mb = $mb; missing = (-not $ok) }
+}
+function Job-Running {
+  if (-not (Test-Path -LiteralPath $jobFile) -or (Test-Path -LiteralPath $doneFile)) { return $false }
+  $j = Read-Text $jobFile | ConvertFrom-Json
+  $p = Get-Process -Id $j.pid -ErrorAction SilentlyContinue
+  return [bool]($p -and $p.ProcessName -like 'powershell*')
+}
+function Job-Status {
+  $s = @{ running = $false; type = ''; progress = 0; label = ''; ok = $null; log = '' }
+  if (-not (Test-Path -LiteralPath $jobFile)) { return $s }
+  $j = Read-Text $jobFile | ConvertFrom-Json
+  $s.type = $j.type; $s.running = Job-Running
+  $lines = @(); if (Test-Path -LiteralPath $logFile) { $lines = @(Get-Content -LiteralPath $logFile -Encoding UTF8) }
+  foreach ($l in $lines) {
+    if ($l -match '^PROGRESS ([0-9.]+)') { $s.progress = [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+    elseif ($l -match '^ETAPE (.*)') { $s.label = $Matches[1] }
+    elseif ($l -match '^WAVPACK') { $s.label = 'compression WavPack (sans perte)' }
+  }
+  $s.log = (@($lines | Where-Object { $_ -notmatch '^PROGRESS ' }) | Select-Object -Last 8) -join "`n"
+  if (-not $s.running) { $s.ok = ((Read-Text $doneFile).Trim() -eq '0') }
+  return $s
+}
+function Start-Job2($type, $job) {
+  if (Job-Running) { [Console]::Out.Write('KO un travail ambisonique est déjà en cours'); exit 0 }
+  Remove-Item -LiteralPath $doneFile, $logFile -Force -ErrorAction SilentlyContinue
+  $job.type = $type
+  Write-Text (Join-Path $ambi 'job-args.json') (ConvertTo-Json $job -Depth 8)
+  $a = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Do run -Mix $Mix"
+  if ($Ffmpeg) { $a += " -Ffmpeg `"$Ffmpeg`"" }
+  $p = Start-Process powershell.exe -ArgumentList $a -WindowStyle Hidden -PassThru
+  Write-Text $jobFile (ConvertTo-Json @{ pid = $p.Id; type = $type })
+  [Console]::Out.Write('OK')
+}
+
+if ($Do -eq 'list') {
+  $mj = Read-Text (Join-Path $mixDir 'mix.json') | ConvertFrom-Json
+  $sources = @()
+  $tracks = Join-Path $mixDir 'tracks'
+  if (Test-Path -LiteralPath $tracks) { Get-ChildItem -LiteralPath $tracks -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'pistes' } }
+  $stems = Join-Path $ambi 'stems'
+  if (Test-Path -LiteralPath $stems) { Get-ChildItem -LiteralPath $stems -Recurse -File -Filter *.wav | ForEach-Object { $sources += Source-Info $_.FullName 'stems' } }
+  if ($mj.audio) { $sources += Source-Info $mj.audio 'mix' }
+  $saved = $null; $t = Read-Text (Join-Path $ambi 'reglages.json'); if ($t) { $saved = $t | ConvertFrom-Json }
+  if ($saved) {   # fichiers ajoutés à la main (ou disparus) : gardés dans la liste
+    $known = @($sources | ForEach-Object { $_.path })
+    foreach ($tr in @($saved.tracks)) { if ($tr.path -and ($known -notcontains $tr.path)) { $sources += Source-Info $tr.path 'ajoutés' } }
+  }
+  $scene = $null; $t = Read-Text (Join-Path $ambi 'scene.json'); if ($t) { $scene = $t | ConvertFrom-Json }
+  $outputs = @()
+  if (Test-Path -LiteralPath $ambi) { Get-ChildItem -LiteralPath $ambi -File | Where-Object { ($_.Extension -eq '.wv' -or $_.Extension -eq '.wav') -and $_.Name -notmatch '\.part\.' } | ForEach-Object { $outputs += @{ name = $_.Name; mb = [Math]::Round($_.Length / 1MB); date = $_.LastWriteTime.ToString('dd/MM HH:mm') } } }
+  $guide = Join-Path $ambi 'ambi-guide.js'
+  $stamp = 0; if (Test-Path -LiteralPath $guide) { $stamp = (Get-Item -LiteralPath $guide).LastWriteTimeUtc.Ticks }
+  Out-Json @{ dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
+  exit 0
+}
+
+if ($Do -eq 'status') { Out-Json (Job-Status); exit 0 }
+
+if ($Do -eq 'cancel') {
+  if (Job-Running) {
+    $j = Read-Text $jobFile | ConvertFrom-Json
+    & taskkill.exe /PID $j.pid /T /F | Out-Null
+    Write-Text $doneFile '1'
+    Add-Content -LiteralPath $logFile -Value 'ERREUR : annulé' -Encoding UTF8
+    Get-ChildItem -LiteralPath $ambi -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.part\.' } | Remove-Item -Force -ErrorAction SilentlyContinue
+  }
+  [Console]::Out.Write('OK'); exit 0
+}
+
+if ($Do -eq 'start') {
+  $body = Read-Body
+  $u = $body | ConvertFrom-Json
+  if (-not (Test-Path -LiteralPath $encoder)) { [Console]::Out.Write('KO encodeur absent : lance Ambisonie\ambisonic\build-cli.ps1'); exit 0 }
+  New-Item -ItemType Directory -Force $ambi | Out-Null
+  Write-Text (Join-Path $ambi 'reglages.json') $body
+  if ($u.saveOnly) { [Console]::Out.Write('OK'); exit 0 }
+  if (Job-Running) { [Console]::Out.Write('KO un travail ambisonique est déjà en cours'); exit 0 }
+  $list = @()
+  foreach ($tr in @($u.tracks)) {
+    if (-not $tr.on) { continue }
+    $full = To-Full $tr.path
+    if (-not (Test-Path -LiteralPath $full)) { [Console]::Out.Write("KO fichier introuvable : $($tr.path)"); exit 0 }
+    $e = [ordered]@{ file = $full; gain = [double]$tr.gain }
+    if ($tr.mode -eq 'fixed') { $e.az = [double]$tr.az; $e.el = [double]$tr.el; $e.width = [double]$tr.width }
+    elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
+    $list += $e
+  }
+  if (-not $list.Count) { [Console]::Out.Write('KO aucune piste cochée'); exit 0 }
+  $order = [int]$u.order; $fmt = 'wv'; if ($u.format -eq 'wav') { $fmt = 'wav' }
+  $scene = [ordered]@{ order = $order; spread = [double]$u.spread; height = [double]$u.height; front = [double]$u.front; gain = [double]$u.gain; tracks = @($list) }
+  Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $scene -Depth 8)
+  Start-Job2 'encode' @{ guideOnly = [bool]$u.guideOnly; format = $fmt; name = "$Mix-ambix-o$order" }
+  exit 0
+}
+
+if ($Do -eq 'stems') {
+  $u = Read-Body | ConvertFrom-Json
+  $full = To-Full $u.path
+  if (-not (Test-Path -LiteralPath $full)) { [Console]::Out.Write('KO fichier introuvable'); exit 0 }
+  New-Item -ItemType Directory -Force $ambi | Out-Null
+  Start-Job2 'stems' @{ source = $full }
+  exit 0
+}
+
+if ($Do -eq 'run') {
+  $ErrorActionPreference = 'Continue'
+  function Log($t) { Add-Content -LiteralPath $logFile -Value $t -Encoding UTF8 }
+  function Log-Line($t) { if ($t.Trim() -and $t -ne 'System.Management.Automation.RemoteException') { Log $t } }   # lignes vides de la sortie d'erreur : ignorées
+  $code = 1
+  try {
+    $job = Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json
+    $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' }
+    if ($job.type -eq 'encode') {
+      $guideTmp = Join-Path $ambi 'ambi-guide.part.js'
+      $a = @('--scene', (Join-Path $ambi 'scene-job.json'), '--guide', $guideTmp, '--progress', '--format', $job.format, '--ffmpeg', $ff)
+      $part = Join-Path $ambi ($job.name + '.part.' + $job.format)
+      if ($job.guideOnly) { $a += '--no-audio'; Log 'ETAPE calcul du guide' } else { $a += @('--out', $part); Log 'ETAPE encodage' }
+      & $encoder @a 2>&1 | ForEach-Object { Log-Line "$_" }
+      $code = $LASTEXITCODE
+      if ($code -eq 0) {
+        if (-not $job.guideOnly) { Move-Item -LiteralPath $part -Destination (Join-Path $ambi ($job.name + '.' + $job.format)) -Force }
+        Move-Item -LiteralPath $guideTmp -Destination (Join-Path $ambi 'ambi-guide.js') -Force
+        Move-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Destination (Join-Path $ambi 'scene.json') -Force
+        Log 'ETAPE terminé'
+      } else { Remove-Item -LiteralPath $part, $guideTmp -Force -ErrorAction SilentlyContinue }
+    }
+    else {
+      Log 'ETAPE vérification des outils d''analyse'
+      $chk = & (Join-Path $PSScriptRoot 'check-analysis.ps1') | ConvertFrom-Json
+      if (-not $chk.ok) { throw ('outils d''analyse manquants : ' + ($chk.missing -join ', ')) }
+      $work = Join-Path $env:TEMP ('animadome_ambi_' + [guid]::NewGuid().ToString('N'))
+      try {
+        # les stems de Demucs sortent en 44,1 kHz : ils sont remis à la fréquence de la source (l'encodeur exige une seule fréquence)
+        $info = & $ff -hide_banner -i $job.source 2>&1 | Out-String
+        $rate = 48000; if ($info -match '(\d{4,6}) Hz') { $rate = [int]$Matches[1] }
+        $script:pass = 1; $script:last = -1
+        Log 'ETAPE séparation en stems (long)'
+        & $chk.python -I -X utf8 -m demucs -n htdemucs_ft --float32 -o $work $job.source 2>&1 | ForEach-Object {
+          if ("$_" -match '(\d+)%\|') {
+            $pc = [int]$Matches[1]
+            if ($pc -lt $script:last - 20) { $script:pass++ }
+            if ($pc -ne $script:last) { $script:last = $pc; Log ('PROGRESS ' + ([Math]::Min(1, (($script:pass - 1) + $pc / 100) / 4)).ToString([Globalization.CultureInfo]::InvariantCulture)) }
+          } else { Log-Line "$_" }
+        }
+        $stemFiles = @(Get-ChildItem $work -Recurse -Filter *.wav -ErrorAction SilentlyContinue)
+        if ($LASTEXITCODE -ne 0 -or $stemFiles.Count -lt 4) { throw 'la séparation a échoué' }
+        $dest = Join-Path (Join-Path $ambi 'stems') ([IO.Path]::GetFileNameWithoutExtension($job.source))
+        New-Item -ItemType Directory -Force $dest | Out-Null
+        foreach ($s in $stemFiles) {
+          Log ('ETAPE écriture de ' + $s.Name)
+          & $ff -hide_banner -nostdin -loglevel error -y -i $s.FullName -ar $rate -c:a pcm_s24le -rf64 auto (Join-Path $dest $s.Name) 2>&1 | ForEach-Object { Log "$_" }
+          if ($LASTEXITCODE -ne 0) { throw ('écriture de ' + $s.Name + ' impossible') }
+        }
+        Log 'ETAPE terminé'; $code = 0
+      } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+  } catch { Log ('ERREUR : ' + $_.Exception.Message) }
+  Write-Text $doneFile "$code"
+  exit $code
+}
+
+[Console]::Out.Write('KO action inconnue')
