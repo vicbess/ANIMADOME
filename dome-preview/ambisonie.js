@@ -1,4 +1,4 @@
-/* Fenêtre « Ambisonie » : réglages de spatialisation, lancement de l'encodage (tools/ambi.ps1 via /api/rec-ambi)
+/* Onglet « Ambisonie » (panneau de droite) : réglages de spatialisation, lancement de l'encodage (tools/ambi.ps1 via /api/rec-ambi)
    et guide visuel « d'où vient le son » sur la vue 2D. Encodeur stéréo -> ambisonie de Benoît Maillet (BimBim134/ambisonic).
    Convention ambiX : azimut 0 = avant (haut de la vue 2D), +90 = gauche ; élévation 0 = horizon (bord), 90 = zénith (centre). */
 (function(){
@@ -9,7 +9,7 @@
   const DEF={ order:2, spread:1.5, height:60, front:0, gain:0.45, format:'wv' };
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const api=(act,body)=>fetch('/api/rec-ambi?do='+act+'&mix='+qm,{ method:'POST', headers:{ 'X-Animadome':'1' }, body:body||'' }).then(r=>r.text());
-  let info=null, S=null, win=null, polling=false, guide=null, guideStamp='', loadErr='';
+  let info=null, S=null, win=null /* contenu de l'onglet */, polling=false, guide=null, guideStamp='', loadErr='';
 
   /* ---------- réglages ---------- */
   const base=p=>String(p).split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
@@ -53,8 +53,8 @@
 
   /* ---------- fenêtre ---------- */
   const css=document.createElement('style');
-  css.textContent='#ambiWin{position:fixed;right:12px;top:60px;width:470px;max-width:96vw;max-height:calc(100vh - 80px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;z-index:9000;box-shadow:0 12px 40px #000a;font-size:12px;color:var(--fg)}'
-    +'#ambiWin h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;align-items:center} #ambiWin button{font-size:12px;padding:4px 10px} #ambiWin input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
+  css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:block;flex:1;min-height:0;overflow:auto} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
+    +'#ambiWin button{font-size:12px;padding:4px 10px} #ambiWin input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
     +'#ambiWin select{font-size:12px;padding:2px 4px} #ambiWin .am-t{border-top:1px solid var(--line);padding:6px 0} #ambiWin .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} #ambiWin .am-n{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     +'#ambiWin .am-m{color:var(--mut)} #ambiWin .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} #ambiWin .am-bar i{display:block;height:100%;background:#ff9f45} #ambiWin pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
     +'#ambiWin .am-go{background:#2a1a10;border-color:#6a3a1a} #ambiCv{position:absolute;pointer-events:none;z-index:2}';
@@ -65,7 +65,7 @@
 
   function render(){
     if(!win) return;
-    let h='<h3><span>Ambisonie · '+esc(slug)+'</span><button class="chip" data-a="close" title="Fermer">✕</button></h3>';
+    let h='';
     if(loadErr) h+='<div style="color:#ff6b6b">'+esc(loadErr)+'</div>';
     else if(!info) h+='<div class="am-m">chargement…</div>';
     else {
@@ -113,7 +113,6 @@
   }
   function onClick(e){
     const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a, row=el.closest('[data-i]');
-    if(a==='close'){ win.remove(); win=null; return; }
     if(a==='showguide'){ try{ localStorage.setItem(GKEY,el.checked?'1':'0'); }catch(x){} guideOn=el.checked; return; }
     if(a==='add'){ api('pick').then(r=>{ if(!r||/^KO/.test(r)) return; r.split('|').forEach(p=>{ if(S.tracks.some(t=>t.path===p)) return; info.sources=[].concat(info.sources||[],{ path:p, label:base(p), group:'ajoutés', mb:'?' }); S.tracks.push({ path:p, on:true, mode:'stereo', az:0, el:30, width:60, gain:1 }); }); render(); save(); }); return; }
     if(a==='stems'){ const t=S.tracks[+row.dataset.i]; if(confirm('Séparer « '+base(t.path)+' » en 4 stems ?\nC’est long (plusieurs dizaines de minutes sur un mix d’une heure) et les fichiers sont gros.')) launch('stems',JSON.stringify({ path:t.path })); return; }
@@ -126,20 +125,25 @@
     if(g){ S[g]=(g==='format')?el.value:+el.value; save(); return; }
     if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; save(); if(k==='on'||k==='mode') render(); }
   }
+  /* ---------- onglet du panneau de droite ---------- */
+  const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs');
+  let tab=null;
+  function shut(){ if(!side.classList.contains('ambimode')) return; side.classList.remove('ambimode'); tab.classList.remove('on'); if(window.syncTabs) syncTabs(); }
   function open(){
-    if(win){ win.remove(); win=null; return; }
-    win=document.createElement('div'); win.id='ambiWin'; document.body.appendChild(win);
-    win.addEventListener('click',onClick); win.addEventListener('change',onChange); win.addEventListener('input',e=>{ if(e.target.type==='number') onChange(e); });
-    win.addEventListener('keydown',e=>e.stopPropagation());
+    if(window.geoSetView && side.classList.contains('geomode')) geoSetView(false);
+    if(window.eventSetView) eventSetView(false);
+    side.classList.add('ambimode'); tab.classList.add('on'); const d=document.getElementById('tabDesc'); if(d) d.classList.remove('on');
     render(); refresh();
   }
-
-  const col=document.querySelector('header .mixcol');
-  if(col){ const b=document.createElement('button'); b.className='chip'; b.id='btnAmbi'; b.title='Spatialiser le son du mix dans le dôme (fichier ambisonique) et voir d’où il vient';
-    b.innerHTML='Ambisonie'+warn('ffmpeg','La compression WavPack du fichier ambisonique nécessite ffmpeg'); b.onclick=()=>{ b.blur(); open(); };
-    const au0=document.getElementById('btnAudio');   /* à côté de « Select Audio files », pour ne pas agrandir l'en-tête */
-    if(au0&&au0.parentElement===col){ const row=document.createElement('div'); row.style.cssText='display:flex;gap:6px;align-items:center'; col.insertBefore(row,au0); row.appendChild(au0); row.appendChild(b); } else col.appendChild(b);
-    if(window.toolApply) toolApply(); }
+  if(tabs){
+    tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Spatialiser le son du mix dans le dôme (fichier ambisonique) et voir d’où il vient';
+    tab.onclick=()=>{ tab.blur(); open(); }; tabs.appendChild(tab);
+    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win);
+    win.addEventListener('click',onClick); win.addEventListener('change',onChange); win.addEventListener('input',e=>{ if(e.target.type==='number') onChange(e); });
+    win.addEventListener('keydown',e=>e.stopPropagation());
+    for(const id of ['tabDesc','tabEvent']){ const t=document.getElementById(id); if(t) t.addEventListener('click',shut); }
+    new MutationObserver(()=>{ if(side.classList.contains('eventmode')||side.classList.contains('geomode')) shut(); }).observe(side,{ attributes:true, attributeFilter:['class'] });
+  }
 
   /* ---------- guide sur la vue 2D ---------- */
   const NAZ=48, NEL=10, BANDS=['255,90,42','75,224,122','74,163,255'];
