@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.7.0 — 2026-11-27
+
+- Ambisonie : nouvel onglet. Conversion du son en fichier ambisonique (ambiX, WavPack ou WAV 24 bits) avec l'encodeur de Benoît Maillet livré avec l'outil ; sons répartis tout autour ou « à placer ».
+- Ambisonie : écoute son par son dans l'onglet, « Visualiser ambisonie » (carte 2D sous les LEDs, nuage de points 3D, moyenne, points cardinaux), « écouter la zone » sélectionnée dans GéoLists.
+- Ambisonie : croix des sons déplaçables en 2D, clefs d'animation sur la timeline. La carte visuelle est publiée et récupérée avec les phases.
+- Select Audio files : A = audio à lire, B = audios à analyser (une seule « Musique ») ; analyse automatique ; case « Créer un nouveau mix » ; fenêtre « Stems à séparer » (guitare / piano, vents, réverb en option).
+- Nouvel onglet DL YOUTUBE : meilleure qualité audio d'une vidéo ou d'une playlist.
+- Prompteur : bouton « Connecter l'IA » (Claude Code en arrière-plan).
+- Ctrl+Z / Ctrl+Y pour les events et les courbes d'animation ; l'enregistrement des events ne bloque plus au-delà d'environ 4 000 caractères. Les clefs ne dépassent plus leurs voisines.
+- Menu UPDATE à côté de PUBLISH (version de l'outil, toutes les phases du mix) ; liens GitHub rangés dans les menus.
+- F11 n'agit que dans Cinematic ; fond Glacier : ondes et aurore corrigées.
+- Vue : compte barres / LEDs affiché seulement au changement.
+
 ## v2.6.0 — 2026-11-23
 
 - Courbes d'animation : chaque effet ou event peut avoir une courbe de luminosité (icône de courbe dans le journal, rouge quand elle existe) ; une seule courbe est éditable à la fois, les autres restent tracées en noir. Clic sur la ligne = clé, tirer = déplacer, Alt+clic = supprimer ; clic sur une clé = roue des couleurs qui part de la couleur de l'effet. Le gain agit sur tous les effets (jusqu'à 150 % pour amplifier). La courbe suit l'event quand on le déplace, l'étire ou le duplique, et le séparateur de phase quand on le déplace. Aucune courbe n'existe tant qu'on n'a pas posé de clé. Enregistrées dans mixes/<mix>/curves.json (serveur local à relancer), publiées et récupérées avec les phases.
