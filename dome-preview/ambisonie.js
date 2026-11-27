@@ -19,7 +19,8 @@
   const base=p=>String(p).split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
   const parentOfStem=p=>{ const a=String(p).split('/'); return a.length>2 ? a[a.length-2] : ''; };
   let info=null, S=null, win=null /* onglet */, conv=null /* fenêtre « Créer Ambisonie » */, polling=false, guide=null, guideStamp='', loadErr='', note='';
-  let view={ bands:[true,true,true], focus:40, attacks:false };   /* affichage seulement : ne change pas le fichier */
+  const VIEWDEF=()=>({ bands:[true,true,true], focus:40, attacks:false, mean:true });
+  let view=VIEWDEF();   /* affichage seulement : ne change pas le fichier ; remis par défaut quand on quitte l'onglet */
   try{ Object.assign(view,JSON.parse(localStorage.getItem(VKEY)||'{}')); }catch(e){}
   const saveView=()=>{ try{ localStorage.setItem(VKEY,JSON.stringify(view)); }catch(e){} };
   let muted=new Set(); try{ muted=new Set(JSON.parse(localStorage.getItem(MKEY)||'[]')); }catch(e){}   /* sons décochés (par défaut tout est coché) */
@@ -206,7 +207,7 @@
   }
   function onChange(e){
     const el=e.target, g=el.dataset.g, k=el.dataset.k, v=el.dataset.v, row=el.closest('[data-i]');
-    if(v){ if(v==='band') view.bands[+el.dataset.b]=el.checked; else view[v]=v==='attacks'?el.checked:+el.value; shown.fill(0); saveView(); return; }
+    if(v){ if(v==='band') view.bands[+el.dataset.b]=el.checked; else view[v]=(v==='attacks'||v==='mean')?el.checked:+el.value; shown.fill(0); saveView(); return; }
     if(g){ S[g]=(g==='format'||g==='mode')?el.value:g==='spread'?+el.value/180:+el.value; save(); if(g==='mode') render(); return; }
     if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; save(); if(k==='on'||k==='mode'){ note=''; render(); } }
   }
@@ -226,7 +227,7 @@
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs');
   let tab=null;
   const isOpen=()=>!!side&&side.classList.contains('ambimode');
-  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); document.body.classList.remove('ambiTab'); tab.classList.remove('on'); window.AMBI_LOCK=false; selKey=''; if(window.syncTabs) syncTabs(); audioSync(); }
+  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); document.body.classList.remove('ambiTab'); tab.classList.remove('on'); window.AMBI_LOCK=false; selKey=''; resetView(); if(window.syncTabs) syncTabs(); audioSync(); }
   function open(){
     if(window.geoSetView && side.classList.contains('geomode')) geoSetView(false);
     if(window.eventSetView) eventSetView(false);
@@ -251,6 +252,7 @@
     +'#ambiCtl label{display:inline-flex;gap:3px;align-items:center;white-space:nowrap} body.cineOn #ambiBar{display:none}'
     +'.am-sw{position:relative;width:28px;height:15px;border-radius:8px;background:#3a3a50;transition:background .2s;flex:none} .am-sw::after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#ccd;transition:left .2s}'
     +'#ambiZone:checked+.am-sw{background:#ff9f45} #ambiZone:checked+.am-sw::after{left:15px} #ambiZoneLab.off{opacity:.4;cursor:not-allowed}';
+  css.textContent+='#ambiBar{gap:4px!important} #ambiBar .chip{font-size:10px!important;padding:3px 7px!important} #ambiCtl,#ambiZoneLab{font-size:10px!important;gap:4px!important;padding:3px 6px!important} #ambiCtl label{gap:2px!important} #ambiCtl input{margin:0} #ambiCtl input[type=range]{width:40px!important}';
   if(wrap){
     const bar=document.createElement('div'); bar.id='ambiBar'; wrap.appendChild(bar);
     visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
@@ -263,6 +265,7 @@
     ctl.innerHTML=band(0,'grave')+band(1,'médium')+band(2,'aigu')
       +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:50px"> forts</label>'
       +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques</label>'
+      +'<label title="Cercle blanc : la direction moyenne du son (centre de son énergie)"><input type="checkbox" data-v="mean" '+(view.mean?'checked':'')+'> visualiser moyenne</label>'
       +'<label id="ambiZoneLab" title="N’entendre et ne voir que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Grisé tant qu’aucune zone n’est sélectionnée."><input type="checkbox" id="ambiZone" hidden><span class="am-sw"></span> écouter la zone</label>';
     bar.appendChild(ctl); { const zl=document.getElementById('ambiZoneLab'); zl.style.cssText='background:#000a;border-radius:8px;padding:3px 8px;font-size:11px;color:var(--mut)'; row1.appendChild(zl); } ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
     zoneBtn=document.getElementById('ambiZone');
@@ -270,6 +273,10 @@
     setInterval(()=>{ const lab=document.getElementById('ambiZoneLab'); lab.classList.toggle('off',!barSel.size); if(zoneOn&&!barSel.size) setZone(false); },400);
   }
   function setZone(on){ zoneOn=on; if(zoneBtn) zoneBtn.checked=on; zoneKey=''; shown.fill(0); audioSync(); }
+  function resetView(){   /* boutons du bas : valeurs par défaut (pour ne pas oublier une case décochée) */
+    view=VIEWDEF(); saveView(); if(zoneOn) setZone(false); shown.fill(0);
+    if(ctl){ ctl.querySelectorAll('[data-v=band]').forEach(x=>{ x.checked=true; }); ctl.querySelector('[data-v=focus]').value=view.focus; ctl.querySelector('[data-v=attacks]').checked=false; ctl.querySelector('[data-v=mean]').checked=true; }
+  }
   function syncCtl(){ if(ctl){ ctl.style.display=guideOn?'flex':'none'; const zl=document.getElementById('ambiZoneLab'); if(zl) zl.style.display=guideOn?'inline-flex':'none'; } if(!guideOn&&zoneOn) setZone(false); }
 
   /* ---------- guide : énergie par direction ---------- */
@@ -368,6 +375,8 @@
         for(let b=0;b<3;b++){ const i=(r*NAZ+a)*3+b; if(shown[i]<0.04) continue; const sz=100*(0.4+0.6*shown[i]); g.globalAlpha=0.35*shown[i]*shown[i]; g.drawImage(sprites[b],x-sz/2,y-sz/2,sz,sz); }
       }
       g.globalAlpha=1;
+      if(view.mean){ let sx=0, sy=0, tot=0; for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++){ const k=(r*NAZ+a)*3, e=now[k]+now[k+1]+now[k+2]; if(e>0){ const [x,y]=topPos(a*360/NAZ, r/(NEL-1)*90); sx+=e*x; sy+=e*y; tot+=e; } }
+        if(tot>1e-6){ g.beginPath(); g.arc(sx/tot,sy/tot,13,0,2*Math.PI); g.strokeStyle='#000'; g.lineWidth=5; g.stroke(); g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); } }
       const G=guide.shared||S||DEF;   /* croix des sons placés (cochés) */
       crossHit=[];
       for(const x of list){ if(muted.has(x.key)) continue; const p=posAt(x.t,player.currentTime); if(!p) continue;
@@ -375,8 +384,7 @@
         g.strokeStyle='#000'; g.lineWidth=sel?8:6; g.beginPath(); g.moveTo(cx-L,cy); g.lineTo(cx+L,cy); g.moveTo(cx,cy-L); g.lineTo(cx,cy+L); g.stroke();
         g.strokeStyle=sel?'#ff9f45':'#fff'; g.lineWidth=sel?3.5:2.5; g.stroke(); if(sel){ g.beginPath(); g.arc(cx,cy,L+4,0,2*Math.PI); g.lineWidth=2; g.stroke(); } label(g,x.label.length>26?x.label.slice(0,25)+'…':x.label,cx+16,cy-10,13,'left'); }
     }
-    label(g,'NORD ▲',CENTER.x+70,30,18,'left');   /* à droite du sommet : la barre des vues recouvre le haut gauche */ label(g,'SUD',CENTER.x,over.height-118,15);   /* au-dessus de la barre de l'ambisonie */ label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
-    label(g,'TOP',CENTER.x,CENTER.y+5,12);
+    label(g,'NORD',CENTER.x,34,14); label(g,'SUD',CENTER.x,over.height-118,15);   /* au-dessus de la barre de l'ambisonie */ label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
   }
 
   /* ---------- nuage de points dans la vue 3D (appelé par draw3D via window.AMBI_3D) ---------- */
@@ -419,7 +427,9 @@
     if(!lab3){ lab3=document.createElement('canvas'); lab3.style.cssText='position:absolute;pointer-events:none;z-index:2;background:transparent'; c3.parentElement.appendChild(lab3); l3=lab3.getContext('2d'); }
     const W=c3.clientWidth, H=c3.clientHeight; if(lab3.width!==W||lab3.height!==H){ lab3.width=W; lab3.height=H; }
     Object.assign(lab3.style,{ display:'block', left:c3.offsetLeft+'px', top:c3.offsetTop+'px', width:W+'px', height:H+'px' }); l3.clearRect(0,0,W,H);
-    for(const [t,az,el,sz] of [['NORD',0,0,15],['SUD',180,0,13],['OUEST',90,0,13],['EST',-90,0,13],['TOP',0,90,12]]){ const s2=proj(M,shellPoint(az+(+G.front),el,0.9),W,H); if(s2) label(l3,t,s2[0],s2[1],sz); }
+    for(const [t,az,el,sz] of [['NORD',0,0,13],['SUD',180,0,13],['OUEST',90,0,13],['EST',-90,0,13]]){ const s2=proj(M,shellPoint(az+(+G.front),el,0.9),W,H); if(s2) label(l3,t,s2[0],s2[1],sz); }
+    if(view.mean){ let v=[0,0,0], tot=0; for(let r=0;r<NEL;r++) for(let a2=0;a2<NAZ;a2++){ const k=(r*NAZ+a2)*3, e=now[k]+now[k+1]+now[k+2]; if(e>0){ const d=dirVec(a2*360/NAZ, r/(NEL-1)*90); v[0]+=e*d[0]; v[1]+=e*d[1]; v[2]+=e*d[2]; tot+=e; } }
+      const n2=Math.hypot(v[0],v[1],v[2]); if(tot>1e-6&&n2>1e-9){ const el=Math.asin(v[1]/n2)/D2R, az=Math.atan2(-v[0],-v[2])/D2R, s2=proj(M,shellPoint(az,el,0.9),W,H); if(s2){ l3.beginPath(); l3.arc(s2[0],s2[1],9,0,2*Math.PI); l3.strokeStyle='#000'; l3.lineWidth=4; l3.stroke(); l3.strokeStyle='#fff'; l3.lineWidth=2; l3.stroke(); } } }
     for(const [q,name] of crosses){ const s2=proj(M,q,W,H); if(s2) label(l3,name,s2[0]+12,s2[1]-8,12,'left'); }
   };
   setInterval(()=>{ const c3=document.getElementById('dome3d'); if(lab3&&(!c3||c3.style.display==='none'||!guideOn)) lab3.style.display='none'; },300);

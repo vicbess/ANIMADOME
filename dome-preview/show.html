@@ -18,7 +18,7 @@
   .vsel { display:flex; gap:4px; align-items:center; } .vlab { color:var(--mut); font-size:11px; margin-right:4px; letter-spacing:.04em; min-width:30px; } .vsel[hidden] { display:none; }
   .f5Hint { position:absolute; top:6px; left:50%; transform:translateX(-50%); z-index:2; pointer-events:none; white-space:nowrap; font:11px/1.3 system-ui,sans-serif; color:var(--mut); opacity:.75; } body.cineOn .f5Hint { display:none; }   /* rappel du raccourci en haut de chaque vue (en Cinematic : dans l’indication au-dessus de l’image) */
   .fxBanner { position:absolute; left:2%; bottom:5.5%; max-width:76%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; z-index:2; pointer-events:none; line-height:1.3; font:700 17px system-ui; text-align:left; }
-  .ovInfo { color:var(--mut); font-size:11px; line-height:1.3; position:absolute; left:1.5%; bottom:1.5%; z-index:2; text-align:left; pointer-events:none; }
+  .ovInfo { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:4; pointer-events:none; background:rgba(14,14,20,.7); border:1px solid #4a4a62; border-radius:10px; padding:12px 20px; color:#eee; font:600 15px/1.4 system-ui; white-space:nowrap; opacity:0; transition:opacity .4s; } .ovInfo.show { opacity:1; }
   #evChips { display:flex; flex-wrap:wrap; gap:6px; padding-top:11px; }
   #evHint { color:var(--mut); font-size:.78em; font-weight:400; }
   .evchip { border:1px solid currentColor; border-radius:7px; padding:2px 9px; font-size:.82em; font-weight:600; cursor:default; background:rgba(255,255,255,.04); white-space:nowrap; position:relative; }
@@ -3569,7 +3569,7 @@ document.getElementById('prev').onclick=()=>gotoPhase(-1); document.getElementBy
 const mixSel=document.getElementById('mixSel');
 MIXES.forEach(m=>{ const o=document.createElement('option'); o.value=m.slug; o.textContent=m.title; if(m===MIX) o.selected=true; mixSel.appendChild(o); });
 mixSel.onchange=e=>{ const u=new URL(location.href); u.searchParams.set('mix',e.target.value); location.href=u.toString(); };{ const nb=document.getElementById('showNumBtn'); nb.onclick=()=>{ showNum=!showNum; nb.classList.toggle('on',showNum); }; }
-document.getElementById('nled').onchange=e=>{ buildLEDs(+e.target.value); try{ localStorage.setItem('animadome_nled',e.target.value); }catch(x){} };
+let infoTimer=0; document.getElementById('nled').onchange=e=>{ buildLEDs(+e.target.value); { const i=document.getElementById('info'); i.classList.add('show'); clearTimeout(infoTimer); infoTimer=setTimeout(()=>i.classList.remove('show'),2500); }   /* barres et LEDs : quelques secondes, seulement après un changement */ try{ localStorage.setItem('animadome_nled',e.target.value); }catch(x){} };
 /* une case cochée ou un slider relâché ne garde pas le focus : les touches (Espace, flèches...) restent des raccourcis et ne re-cochent rien */
 addEventListener('change',e=>{ const x=e.target; if(x&&x.tagName==='INPUT'&&/^(checkbox|range)$/.test(x.type)) x.blur(); },true);
 addEventListener('keydown',e=>{ const tg=e.target; if((tg.tagName==='INPUT'&&!/^(checkbox|range|button)$/.test(tg.type))||tg.tagName==='SELECT'||tg.tagName==='TEXTAREA'||tg.isContentEditable) return;
