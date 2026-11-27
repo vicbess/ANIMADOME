@@ -1,9 +1,9 @@
 # État actuel du projet
-- **Dernière action :** (2026-11-27) IA sur demande dans le prompteur (`ai.js`, `/api/ai`, droits : fichiers seulement, choix de l'auteur) ; analyse cochée par défaut ; vues Ambisonie à gauche ; avant : carte ambi publiée avec les phases, DL YOUTUBE, nouveau mix, UPDATE, Ctrl+Z / Y.
-- **Fichiers modifiés :** `show.template.html`, `serve.ps1`, `ai.js`, `ambisonie.js`, `ytdlp.js`, `tools/ambi.ps1`.
-- **Bugs / Blocages :** non commité ; relancer le serveur ; IA testée avec un faux Claude : `claude auth login` à faire par l'auteur avant un vrai essai.
-- **Prochaine étape :** premier vrai prompt par la page ; point suivant de l'auteur.
-- **Ambisonie :** étapes 1 et 2 faites le 2026-11-25 (encodeur adapté au dôme ; fenêtre « Ambisonie » + guide sur la vue 2D, testés avec sylvasonic) ; relancer le serveur pour la route ; prochaine étape : avis de l'auteur puis étape 3 (voir section « Ambisonie »).
+- **Dernière action :** version 2.7.0 publiée (2026-11-27) : onglet Ambisonie, nouveau « Select Audio files », stems facultatifs, DL YouTube, « Connecter l'IA », Ctrl+Z / Y.
+- **Fichiers modifiés :** `ambisonie.js`, `tools/ambi.ps1`, `tools/extra-stems.ps1`, `tools/analyze-v2.py`, `show.template.html`, `serve.ps1`, `Ambisonie/ambisonic/` (encodeur de Benoît Maillet, à créditer).
+- **Bugs / Blocages :** aucun connu. Sessions « Amélioration Ambisonie » : une petite tâche à la fois.
+- **Ambisonie, à faire :** écoute sur le dôme (hauteur 60° ou 90°) ; croix déplaçables aussi en 3D ; étape 3 (event qui suit le son). Détail : section « Ambisonie » ci-dessous.
+- **Règle de test :** ne pas relancer d'analyse sur un mix de l'auteur sans demande (les animations se calent dessus).
 
 # MÉMOIRE de l'outil ANIMADÔME (détail, à lire à la demande ; le bloc ci-dessus suffit au démarrage)
 
