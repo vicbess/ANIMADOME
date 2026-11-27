@@ -30,10 +30,13 @@
   function merge(){
     const sv=info.saved||(S?S:{}), old=(S&&S.tracks)||(sv.tracks)||[], byPath={}; [].concat(old||[]).forEach(t=>{ byPath[t.path]=t; });
     const src=[].concat(info.sources||[]), others=src.some(s=>s.group!=='mix');
-    const fresh=new Set(src.filter(s=>s.group==='stems'&&!byPath[s.path]).map(s=>parentOfStem(s.path)));
+    /* nouveaux jeux de stems : chacun redonne toute sa piste (<piste>, <piste>-vents, <piste>-reverb) ; un seul est coché, il remplace la piste */
+    const rootOf=f=>f.replace(/-(vents|reverb)$/,''), keep=new Map();
+    [...new Set(src.filter(s=>s.group==='stems'&&!byPath[s.path]).map(s=>parentOfStem(s.path)))].sort().forEach(f=>{ const r=rootOf(f); if(!keep.has(r)||f===r) keep.set(r,f); });
     const tracks=src.map(s=>{
       const t=byPath[s.path]||newTrack(s.path, s.group!=='mix'||!others);
-      if(s.group!=='stems' && fresh.has(base(s.path))) t.on=false;   /* les stems remplacent le fichier dont ils sortent (sinon le son compte deux fois) */
+      if(!byPath[s.path]&&s.group==='stems'){ const f=parentOfStem(s.path); t.on=keep.get(rootOf(f))===f; }
+      if(s.group!=='stems' && keep.has(base(s.path))) t.on=false;   /* les stems remplacent le fichier dont ils sortent (sinon le son compte deux fois) */
       return t;
     });
     const g={}; for(const k in DEF) g[k]=(S&&S[k]!=null)?S[k]:(sv[k]!=null?sv[k]:DEF[k]);
@@ -63,6 +66,23 @@
     polling=false; const last=info.job; stopPlayers(); await refresh(); if(info){ info.job=last; renderJob(); }
   }
 
+  /* ---------- fenêtre « Stems à séparer » (avant une analyse) : stems en plus, gardés pour l'ambisonie ---------- */
+  window.askStems=()=>new Promise(res=>{
+    const opt=[['6s','Guitare et piano','Demucs 6 stems. Le piano attrape une partie des claviers et synthés. Environ +50 % sur la séparation.'],
+      ['wind','Instruments à vent (bois)','Modèle UVR « Wind Inst ». Environ +10 min pour un mix d’une heure.'],
+      ['reverb','Réverb / son sec','Sépare la réverb du son sec (modèle entraîné sur des voix : peu fiable sur une musique complète). Environ +15 min pour un mix d’une heure.']];
+    const m=document.createElement('div'); m.style.cssText='position:fixed;inset:0;background:#000a;z-index:10001;display:flex;align-items:flex-start;justify-content:center;padding-top:14vh';
+    m.innerHTML='<div style="width:min(520px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:13px;color:var(--fg);line-height:1.5">'
+      +'<div style="font-weight:700;font-size:14px;margin-bottom:6px">Stems à séparer</div>'
+      +'<div style="color:var(--mut)">La piste <b>Musique</b> est toujours séparée en <b>batterie, basse, voix, reste</b> (et la batterie en éléments) : l’analyse en a besoin pour caler les animations.</div>'
+      +'<div style="margin:8px 0 2px;font-weight:600">En plus, pour l’ambisonie (n’agit pas sur les animations) :</div>'
+      +opt.map(o=>'<label style="display:flex;gap:6px;align-items:flex-start;margin:4px 0;color:var(--fg)"><input type="checkbox" value="'+o[0]+'" style="margin-top:4px"><span><b>'+o[1]+'</b><br><span style="color:var(--mut);font-size:12px">'+o[2]+'</span></span></label>').join('')
+      +'<div style="color:var(--mut);font-size:12px">Utile seulement si la musique contient ces instruments. Les fichiers vont dans l’onglet Ambisonie, « Créer Ambisonie… ».</div>'
+      +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="chip" data-r="0">Annuler</button><button class="chip am-go" data-r="1">Lancer l’analyse</button></div></div>';
+    document.body.appendChild(m);
+    m.addEventListener('click',e=>{ const b=e.target.closest('[data-r]'); if(!b&&e.target!==m) return; const ok=b&&b.dataset.r==='1'; const v=[...m.querySelectorAll('input:checked')].map(x=>x.value); m.remove(); res(ok?v:null); });
+  });
+
   /* ---------- styles ---------- */
   const css=document.createElement('style');
   css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:block;flex:1;min-height:0;overflow:auto} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
@@ -80,7 +100,7 @@
   /* ---------- fenêtre « Créer Ambisonie » ---------- */
   const CONV_INTRO='<div class="am-box-intro"><b style="color:var(--fg)">Créer le fichier ambisonique</b> : il dit d’où vient chaque son dans le dôme, pour les enceintes. '
     +'<ol style="padding-left:18px;margin:4px 0"><li><b>Les sons</b> : coche ceux à mettre dans le fichier, ajoute les tiens. Leur somme doit redonner le mix : ne coche pas à la fois le mix complet et ses pistes.</li>'
-    +'<li><b>Leur place</b> : « répartie » étale le son tout autour (musique, ambiances) ; « position fixe » le pose à un endroit (bruitages). Pas de stems pour des bruitages.</li>'
+    +'<li><b>Leur place</b> : « répartie » étale le son tout autour (musique, ambiances) ; « à placer » le pose à un endroit, puis on pourra l’animer (bruitages). Pas de stems pour des bruitages.</li>'
     +'<li><b>Convertir</b> : écrit le fichier, le guide visuel et une copie d’écoute légère de chaque son.</li></ol><b>Nord = haut de la vue 2D.</b></div>';
   function soundsHtml(){
     const m={}; [].concat(info.sources||[]).forEach(s=>{ m[s.path]=s; });
@@ -93,7 +113,7 @@
         +(s.group!=='stems'&&!s.missing?'<button class="chip" data-a="stems" title="Séparer une MUSIQUE en 4 stems (batterie, basse, voix, reste) pour les placer à part. Long. À éviter sur des bruitages.">→ stems'+warn('analysis','Nécessite les outils d’analyse (Python, demucs) et ffmpeg')+'</button>':'')
         +(s.group==='ajoutés'?'<button class="chip" data-a="remove" title="Retirer de la liste (le fichier n’est pas effacé)">✕</button>':'')+'</span></div>';
       if(t.on){
-        h+='<div class="am-r am-m"><select data-k="mode" title="Où placer ce son"><option value="stereo"'+(t.mode==='stereo'?' selected':'')+'>répartie (stéréo)</option><option value="fixed"'+(t.mode==='fixed'?' selected':'')+'>position fixe</option>'+(t.traj?'<option value="path"'+(t.mode==='path'?' selected':'')+'>trajectoire</option>':'')+'</select>';
+        h+='<div class="am-r am-m"><select data-k="mode" title="Où placer ce son"><option value="stereo"'+(t.mode==='stereo'?' selected':'')+'>répartie (stéréo)</option><option value="fixed"'+(t.mode==='fixed'?' selected':'')+'>à placer</option>'+(t.traj?'<option value="path"'+(t.mode==='path'?' selected':'')+'>trajectoire</option>':'')+'</select>';
         if(t.mode==='fixed') h+='<label title="Direction : 0 = nord (haut de l’écran), 90 = ouest (gauche), -90 = est, 180 = sud">direction° '+num('az',t.az,5,-360,360)+'</label><label title="Élévation : 0 = horizon (oreilles), 90 = sommet du dôme">hauteur° '+num('el',t.el,5,0,90)+'</label>';
         if(t.mode!=='stereo') h+='<label title="Écart en degrés entre la gauche et la droite du fichier">largeur° '+num('width',t.width,5,0,360)+'</label>';
         h+='<label title="Gain de ce son (1 = inchangé)">gain '+num('gain',t.gain,0.05,0,4)+'</label></div>';
@@ -137,7 +157,7 @@
     h+='<div class="am-t"><div class="am-h">Sons de l’ambisonie</div>';
     if(guide.shared) h+='<div class="am-m">Carte publiée par '+esc(guide.shared.from)+' avec les phases (sans écoute son par son). « Guide seul » la remplace par la tienne.</div>';
     list.forEach(x=>{
-      const t=x.t||{}, where=t.mode==='fixed'?'position fixe · '+Math.round(t.az)+'° / '+Math.round(t.el)+'°':t.mode==='path'?'trajectoire':'répartie';
+      const t=x.t||{}, where=t.mode==='fixed'?'à placer · '+Math.round(t.az)+'° / '+Math.round(t.el)+'°':t.mode==='path'?'trajectoire':'répartie';
       h+='<div class="am-r"><label style="min-width:0;flex:1"><input type="checkbox" data-a="act" data-key="'+esc(x.key)+'" '+(muted.has(x.key)?'':'checked')+'> <span class="am-n" title="'+esc(x.file)+'">'+esc(x.label)+'</span></label><span class="am-m">'+where+'</span></div>';
     });
     h+='<div class="am-m">'+(ready?'Tu entends les sons cochés (copies d’écoute) à la place de l’audio du mix.':(guide.shared?'Tu entends l’audio du mix.':'Copies d’écoute absentes : relance « Guide seul » dans « Créer Ambisonie… » pour entendre les sons un par un. En attendant, tu entends l’audio du mix.'))+'</div></div>';
@@ -225,23 +245,32 @@
   /* ---------- bouton « Visualiser ambisonie » dans la barre des vues ---------- */
   const showGuide=()=>{ try{ return localStorage.getItem(GKEY)==='1'; }catch(e){ return false; } };
   let guideOn=showGuide(), visBtn=null, ctl=null, zoneOn=false, zoneBtn=null;
-  { const b2=document.getElementById('b2d'), row=b2&&b2.parentElement;
-    if(row){ visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
-      visBtn.title='Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son placé. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
-      visBtn.onclick=()=>{ visBtn.blur(); guideOn=!guideOn; visBtn.classList.toggle('on',guideOn); try{ localStorage.setItem(GKEY,guideOn?'1':'0'); }catch(e){} if(guideOn&&!info) refresh(); syncCtl(); };
-      row.appendChild(visBtn);
-      /* réglages d'affichage (ancienne vue dédiée) : visibles seulement quand la visualisation est cochée */
-      ctl=document.createElement('div'); ctl.className='vsel'; ctl.id='ambiCtl'; ctl.style.cssText='flex-wrap:wrap;gap:8px;align-items:center;font-size:11px;color:var(--mut)';
-      const band=(i,txt)=>'<label title="Afficher cette bande de fréquences" style="gap:3px"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+BANDS[i]+')">'+txt+'</span></label>';
-      ctl.innerHTML=band(0,'grave')+band(1,'médium')+band(2,'aigu')
-        +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts." style="gap:3px">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:70px"> forts</label>&nbsp;'
-        +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events" style="gap:3px"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques</label>'
-        +'<button class="chip" id="ambiZoneBtn" title="N’entendre que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Calcul en direct à partir des sons convertis ; un mix stéréo seul ne change que l’équilibre gauche / droite.">Écouter la zone</button>';
-      row.after(ctl); ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
-      zoneBtn=ctl.querySelector('#ambiZoneBtn');
-      zoneBtn.onclick=()=>{ zoneBtn.blur(); if(!zoneOn&&!barSel.size){ alert('Sélectionne d’abord des barres dans GéoLists : leur zone sera écoutée.'); return; } if(!zoneOn&&!listenReady()){ alert('Il faut d’abord convertir avec des copies d’écoute (onglet Ambisonie, « Créer Ambisonie… »).'); return; } zoneOn=!zoneOn; zoneBtn.classList.toggle('on',zoneOn); zoneKey=''; audioSync(); };
-    } }
-  function syncCtl(){ if(ctl) ctl.style.display=guideOn?'flex':'none'; if(!guideOn&&zoneOn){ zoneOn=false; zoneBtn.classList.remove('on'); audioSync(); } }
+  /* barre de l'ambisonie : en bas de la vue (2D / 3D) */
+  css.textContent+='#ambiBar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;line-height:normal}'
+    +'#ambiBar .chip{font-size:11px;padding:3px 10px} #ambiCtl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--mut);background:#000a;border-radius:8px;padding:3px 8px}'
+    +'#ambiCtl label{display:inline-flex;gap:3px;align-items:center;white-space:nowrap} body.cineOn #ambiBar{display:none}'
+    +'.am-sw{position:relative;width:28px;height:15px;border-radius:8px;background:#3a3a50;transition:background .2s;flex:none} .am-sw::after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#ccd;transition:left .2s}'
+    +'#ambiZone:checked+.am-sw{background:#ff9f45} #ambiZone:checked+.am-sw::after{left:15px} #ambiZoneLab.off{opacity:.4;cursor:not-allowed}';
+  if(wrap){
+    const bar=document.createElement('div'); bar.id='ambiBar'; wrap.appendChild(bar);
+    visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
+    visBtn.title='Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son à placer. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
+    visBtn.onclick=()=>{ visBtn.blur(); guideOn=!guideOn; visBtn.classList.toggle('on',guideOn); try{ localStorage.setItem(GKEY,guideOn?'1':'0'); }catch(e){} if(guideOn&&!info) refresh(); syncCtl(); };
+    const row1=document.createElement('div'); row1.style.cssText='display:flex;gap:8px;align-items:center;justify-content:center;width:100%'; bar.appendChild(row1); row1.appendChild(visBtn);
+    /* réglages d'affichage : visibles seulement quand la visualisation est cochée */
+    ctl=document.createElement('div'); ctl.id='ambiCtl';
+    const band=(i,txt)=>'<label title="Afficher cette bande de fréquences"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+BANDS[i]+')">'+txt+'</span></label>';
+    ctl.innerHTML=band(0,'grave')+band(1,'médium')+band(2,'aigu')
+      +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:70px"> forts</label>'
+      +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques</label>'
+      +'<label id="ambiZoneLab" title="N’entendre et ne voir que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Grisé tant qu’aucune zone n’est sélectionnée."><input type="checkbox" id="ambiZone" hidden><span class="am-sw"></span> écouter la zone</label>';
+    bar.appendChild(ctl); { const zl=document.getElementById('ambiZoneLab'); zl.style.cssText='background:#000a;border-radius:8px;padding:3px 8px;font-size:11px;color:var(--mut)'; row1.appendChild(zl); } ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
+    zoneBtn=document.getElementById('ambiZone');
+    document.getElementById('ambiZoneLab').addEventListener('click',e=>{ e.preventDefault(); if(!zoneOn&&!barSel.size) return; if(!zoneOn&&!listenReady()){ alert('Il faut d’abord convertir avec des copies d’écoute (onglet Ambisonie, « Créer Ambisonie… »).'); return; } setZone(!zoneOn); });
+    setInterval(()=>{ const lab=document.getElementById('ambiZoneLab'); lab.classList.toggle('off',!barSel.size); if(zoneOn&&!barSel.size) setZone(false); },400);
+  }
+  function setZone(on){ zoneOn=on; if(zoneBtn) zoneBtn.checked=on; zoneKey=''; shown.fill(0); audioSync(); }
+  function syncCtl(){ if(ctl){ ctl.style.display=guideOn?'flex':'none'; const zl=document.getElementById('ambiZoneLab'); if(zl) zl.style.display=guideOn?'inline-flex':'none'; } if(!guideOn&&zoneOn) setZone(false); }
 
   /* ---------- guide : énergie par direction ---------- */
   const NAZ=48, NEL=10;
@@ -304,6 +333,7 @@
     let mx=0; for(let i=0;i<now.length;i++) if(now[i]>mx) mx=now[i];
     peak=Math.max(mx,peak*0.995,3e-5);   /* échelle relative aux dernières secondes (le quasi-silence reste invisible) */
     const range=36-0.26*view.focus, decay=view.attacks?0.92:0.84;
+    if(zoneOn){ zoneUpdate(); const G=S||DEF, sh=Math.round((+G.front||0)/(360/NAZ)); for(let i=0;i<now.length;i++){ const d=(i/3)|0, r=(d/NAZ)|0, a=d%NAZ; const z=zoneMap[r*NAZ+a]; now[i]*=z*z; } }   /* « écouter la zone » : la carte ne montre que ce qui est entendu */
     for(let i=0;i<now.length;i++){ const e=now[i], v=e>0?Math.max(0,Math.min(1,1+10*Math.log10(e/peak)/range)):0; shown[i]=Math.max(v,shown[i]*decay); }
   }
 
@@ -341,9 +371,9 @@
       const G=guide.shared||S||DEF;   /* croix des sons placés (cochés) */
       for(const x of list){ if(muted.has(x.key)) continue; const p=posAt(x.t,player.currentTime); if(!p) continue;
         const [cx,cy]=topPos(p[0]+(+G.front),p[1]); g.strokeStyle='#000'; g.lineWidth=6; g.beginPath(); g.moveTo(cx-12,cy); g.lineTo(cx+12,cy); g.moveTo(cx,cy-12); g.lineTo(cx,cy+12); g.stroke();
-        g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); label(g,x.label,cx+16,cy-10,13,'left'); }
+        g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); label(g,x.label.length>26?x.label.slice(0,25)+'…':x.label,cx+16,cy-10,13,'left'); }
     }
-    label(g,'NORD ▲',CENTER.x+70,30,18,'left');   /* à droite du sommet : la barre des vues recouvre le haut gauche */ label(g,'SUD',CENTER.x,over.height-10,15); label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
+    label(g,'NORD ▲',CENTER.x+70,30,18,'left');   /* à droite du sommet : la barre des vues recouvre le haut gauche */ label(g,'SUD',CENTER.x,over.height-118,15);   /* au-dessus de la barre de l'ambisonie */ label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
     label(g,'TOP',CENTER.x,CENTER.y+5,12);
   }
 
@@ -405,9 +435,11 @@
     return { el, gL, gR };
   }
   /* zone écoutée = directions (vues des oreilles) des barres sélectionnées dans GéoLists */
+  let zoneMap=null;   /* poids de la zone pour chaque direction de la carte */
   function zoneUpdate(){
     const key=[...barSel].sort().join(','); if(key===zoneKey) return; zoneKey=key; const V3=dome3D().V3, S0=sphere();
     zoneDirs=[...barSel].map(id=>{ const b=bars[id], A=V3[b.a], B=V3[b.b], m=[(A[0]+B[0])/2,(A[1]+B[1])/2-S0.earY,(A[2]+B[2])/2], l=Math.hypot(m[0],m[1],m[2])||1; return [m[0]/l,m[1]/l,m[2]/l]; });
+    zoneMap=new Float32Array(NAZ*NEL); for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++) zoneMap[r*NAZ+a]=inZone(a*360/NAZ, r/(NEL-1)*90);
   }
   function inZone(az,el){ const d=dirVec(az,el); let g=0; for(const z of zoneDirs){ const c=(1+d[0]*z[0]+d[1]*z[1]+d[2]*z[2])/2; g=Math.max(g,Math.pow(c,8)); } return g; }   /* lobe large comme l'ordre 2 (≈ ±50°) */
   function zoneGains(t,time){   /* part de la gauche et de la droite d'un son qui vient de la zone */

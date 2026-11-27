@@ -3202,12 +3202,13 @@ sync3UI();
       if(!doAn.checked){ if(descDone){ go.textContent='Recharger la page'; go.disabled=false; go.onclick=()=>location.reload(); return; } m.remove(); return; }
       if(B.length){ const ds=durB.filter(isFinite), spread=ds.length?Math.max(...ds)-Math.min(...ds):0, offA=isFinite(durA)?ds.filter(x=>Math.abs(x-durA)>1).length:0;
         if(spread>1||offA){ const msg='Attention : les pistes à analyser n\'ont pas toutes la même durée'+(spread>1?' (écart de '+spread.toFixed(1)+' s entre elles)':'')+(offA?' ; '+offA+' piste'+(offA>1?'s diffèrent':' diffère')+' de l\'audio à lire':'')+'.\nLes animations risquent d\'être décalées.\n\nLancer l\'analyse malgré tout ?'; if(!confirm(msg)) return; } }
+      const extra=window.askStems?await window.askStems():[]; if(extra===null) return;   /* fenêtre « Stems à séparer » (ambisonie.js) */
       go.disabled=true; log.textContent='Vérification des outils d\'analyse…';
       let chk; try{ chk=JSON.parse(await api('/api/analysis-check?stems='+(B.length?'0':'1'))); }catch(e){ chk={ ok:false, missing:['serveur injoignable'], help:'' }; }
       if(!chk.ok){ toolsOk.analysis=false; try{ toolApply(); toolDialog('analysis'); }catch(e){} log.textContent=''; err.innerHTML='<b>Outils d\'analyse non installés</b> : '+esc((chk.missing||[]).join(', '))+'.<br>'+esc(chk.help||'')+'<br>Le fichier B est tout de même chargé pour la lecture.'; go.disabled=false; return; }
       m.remove();   /* la fenêtre se ferme : l'envoi et l'analyse continuent en arrière-plan, suivis par la barre au-dessus de la timeline */
       /* type de chaque piste (musique / bruitage) : lu par l'analyse pour choisir la piste à séparer en stems */
-      await api('/api/rec-ambi?do=types&mix='+encodeURIComponent(MIX.slug),JSON.stringify({ files:B.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })) })).catch(()=>{});
+      await api('/api/rec-ambi?do=types&mix='+encodeURIComponent(MIX.slug),JSON.stringify({ files:B.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra })).catch(()=>{});
       anaRun(A,B,MIX.slug); };
     /* nouveau mix : dossier créé par le serveur, puis audio, descriptif, analyse ; la page s'ouvre enfin sur ce mix */
     async function createMix(dtxt){ const err=$('#anErr'), log=$('#anLog'), go=$('#goBtn'), title=$('#newName').value.trim();
@@ -3221,13 +3222,14 @@ sync3UI();
       if(!r.startsWith('OK ')){ err.textContent=r.startsWith('KO')?r.slice(3):'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.'; log.textContent=''; go.disabled=false; return; }
       const slug=r.slice(3).trim(), q=encodeURIComponent(slug);
       const done=()=>{ const u=new URL(location.href); u.searchParams.set('mix',slug); u.searchParams.delete('variant'); location.href=u.toString(); };
+      const extra=(doAn.checked&&window.askStems)?await window.askStems():[]; if(extra===null) return;   /* fenêtre « Stems à séparer » (ambisonie.js) */
       try{
         const send=async(kind,name,data,lab)=>{ const x=await upload('/api/upload?mix='+q+'&kind='+kind+'&name='+encodeURIComponent(name),data,p=>{ log.textContent=lab+' : '+Math.round(100*p)+' %'; }); if(!x.startsWith('OK')) throw new Error(x); };
         await send('audio','audio'+ext,A,'Envoi du fichier à lire');
         if(dtxt) await send('descriptif','descriptif.txt',dtxt,'Envoi du descriptif');
         if(doAn.checked){
           for(let i=0;i<B.length;i++){ const x=await upload('/api/upload?mix='+q+'&kind=track&reset='+(i===0?1:0)+'&name='+encodeURIComponent(B[i].name),B[i],p=>{ log.textContent='Envoi des pistes '+(i+1)+'/'+B.length+' : '+Math.round(100*p)+' %'; }); if(!x.startsWith('OK')) throw new Error(x); }
-          await api('/api/rec-ambi?do=types&mix='+q,JSON.stringify({ files:B.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })) })).catch(()=>{});
+          await api('/api/rec-ambi?do=types&mix='+q,JSON.stringify({ files:B.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra })).catch(()=>{});
           const st=await api('/api/analysis-start?mix='+q+'&tracks='+(B.length?1:0),''); if(!st.startsWith('OK')) throw new Error(st);
         }
         log.textContent='Ouverture du nouveau mix…';

@@ -42,6 +42,16 @@ try {
   L "ETAPE 3/4 : stems (basse, voix, aigus, notes, rugosité)"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-stems.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "analyse des stems en échec" }
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-extra.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "compléments en échec" }
+  # stems en plus choisis dans la fenêtre « Stems à séparer » : gardés pour l'ambisonie, sans effet sur l'analyse
+  $ty = Join-Path $MixDir 'analysis-types.json'
+  if (Test-Path -LiteralPath $ty) {
+    $ex = @((Get-Content -LiteralPath $ty -Raw -Encoding UTF8 | ConvertFrom-Json).extra | Where-Object { $_ })
+    if ($ex.Count) {
+      $nm = $drums.Directory.Name; $srcF = Get-ChildItem -LiteralPath $tracksDir -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $nm } | Select-Object -First 1
+      $srcPath = $audio; if ($srcF) { $srcPath = $srcF.FullName }
+      & (Join-Path $PSScriptRoot 'extra-stems.ps1') -MixDir $MixDir -Source $srcPath -Py $py -Extra ($ex -join ',') | ForEach-Object { L $_ }
+    }
+  }
   L "ETAPE 4/4 : kicks, frappes et temps appliqués au mix"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'apply-analysis-v2.py') $MixDir | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { Fail 7 "application de l'analyse en échec" }
