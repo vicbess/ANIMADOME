@@ -172,7 +172,16 @@ def main():
     if '--work' in sys.argv: work = sys.argv[sys.argv.index('--work') + 1]
     os.makedirs(work, exist_ok=True); log('mix', mix, '| travail', work)
     feats = stage_features(mix, work)
-    music = [t for t in feats['tracks'] if 'music' in t['name'].lower()] or [max(feats['tracks'], key=lambda t: t['peakDb'])]
+    # type de chaque piste choisi dans « Select Audio files » (ambisonie/apres-analyse.json) ; sans ce choix : nom contenant « music », sinon la plus forte
+    types = {}
+    try:
+        with open(os.path.join(mix, 'ambisonie', 'apres-analyse.json'), encoding='utf-8-sig') as fh:
+            types = {f['name']: f.get('type') for f in json.load(fh)['files']}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    chosen = [t for t in feats['tracks'] if types.get(t['file']) == 'music'] if types else [t for t in feats['tracks'] if 'music' in t['name'].lower()]
+    music = [max(chosen or feats['tracks'], key=lambda t: t['peakDb'])]
+    log('piste séparée en stems :', music[0]['file'])
     mf = music[0]['path']
     dp = stage_demucs(mix, work, mf); drums = stage_drums(work, dp); beats = stage_beats(mf, work)
     nov, tempo = stage_context(mix, work, feats, drums, beats)

@@ -1,6 +1,6 @@
 ﻿# Fenêtre « Ambisonie » de la page : appelé par serve.ps1 (route /api/rec-ambi?do=...&mix=...).
 #   list    : sources, réglages enregistrés, résultats et travail en cours (JSON)
-#   plan    : { convert, stems } sur l'entrée standard ; conversion à faire à la fin de la prochaine analyse
+#   plan    : { files: [{ name, stems, convert }] } sur l'entrée standard ; à faire à la fin de la prochaine analyse
 #   auto    : (appelé par run-analysis.ps1) lance la conversion avec les réglages enregistrés
 #   start   : réglages reçus sur l'entrée standard ; lance l'encodage (ou le guide seul) en arrière-plan
 #   stems   : { "path": "..." } sur l'entrée standard ; sépare le fichier en 4 stems (Demucs) en arrière-plan
@@ -160,7 +160,7 @@ if ($Do -eq 'cancel') {
 if ($Do -eq 'plan') {
   $u = Read-Body | ConvertFrom-Json
   $f = Join-Path $ambi 'apres-analyse.json'
-  if ($u.convert) { New-Item -ItemType Directory -Force $ambi | Out-Null; Write-Text $f (ConvertTo-Json @{ convert = $true; stems = [bool]$u.stems }) }
+  if (@($u.files).Count -gt 0 -and $u.files) { New-Item -ItemType Directory -Force $ambi | Out-Null; Write-Text $f (ConvertTo-Json @{ files = @($u.files) } -Depth 4) }
   else { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
   [Console]::Out.Write('OK'); exit 0
 }
@@ -184,11 +184,19 @@ if ($Do -eq 'auto') {
   $src = @(Get-Sources $saved | Where-Object { -not $_.missing })
   $split = @($src | Where-Object { $_.group -eq 'stems' } | ForEach-Object { Split-Path -Leaf (Split-Path -Parent (To-Full $_.path)) })
   $hasSep = @($src | Where-Object { $_.group -eq 'pistes' -or $_.group -eq 'stems' }).Count -gt 0
+  # choix faits par piste dans « Select Audio files » : ils décident de ce qui est converti
+  $plan = $null; $t0 = Read-Text (Join-Path $ambi 'apres-analyse.json'); if ($t0) { $plan = @((ConvertFrom-Json $t0).files) }
+  $wantFile = @(); $wantStems = @()
+  if ($plan) { foreach ($p in $plan) { if ($p.convert) { $b = [IO.Path]::GetFileNameWithoutExtension($p.name); if ($p.stems) { $wantStems += $b } else { $wantFile += $b } } } }
   $tracks = @()
   foreach ($s in $src) {
     $t = $byPath[$s.path]
     $on = $true; if ($s.group -eq 'mix') { $on = -not $hasSep } elseif ($t) { $on = [bool]$t.on }
     if ($s.group -ne 'stems' -and ($split -contains [IO.Path]::GetFileNameWithoutExtension((To-Full $s.path)))) { $on = $false }   # remplacé par ses stems
+    if ($plan) {
+      $full = To-Full $s.path
+      $on = ($s.group -eq 'pistes' -and ($wantFile -contains [IO.Path]::GetFileNameWithoutExtension($full))) -or ($s.group -eq 'stems' -and ($wantStems -contains (Split-Path -Leaf (Split-Path -Parent $full))))
+    }
     $e = @{ path = $s.path; on = $on; mode = 'stereo'; az = 0; el = 30; width = 60; gain = 1 }
     if ($t) { foreach ($k in 'mode', 'az', 'el', 'width', 'gain', 'traj') { if ($null -ne $t.$k) { $e[$k] = $t.$k } } }
     $tracks += $e

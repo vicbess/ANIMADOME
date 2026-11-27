@@ -51,32 +51,23 @@
     polling=false; const last=info.job; await refresh(); if(info){ info.job=last; renderJob(); }
   }
 
-  /* ---------- notice (onglet et fenêtre « Select Audio files ») ---------- */
-  const NOTICE='<details class="am-notice" style="margin-top:8px;font-size:12px;line-height:1.5"><summary style="cursor:default;font-weight:600">Notice ambisonie : quoi convertir, quand séparer en stems</summary>'
-    +'<p>La conversion écrit un seul fichier qui décrit <b>d’où vient chaque son</b> autour du public ; le décodage vers les enceintes se fait ensuite. <b>Nord = haut de l’écran</b> (vue 2D).</p>'
-    +'<p>Répartition « tout autour » (par défaut) : pas d’avant ni d’arrière, un son au milieu de la stéréo vient de partout à égalité ; la gauche reste à l’ouest et la droite à l’est.</p>'
-    +'<p>Elle est utile quand un son peut avoir sa propre place ou son propre mouvement.</p><ul style="padding-left:18px;margin:4px 0">'
-    +'<li><b>Bruitages</b> (explosions, cristaux, lave) : <b>ne pas séparer en stems</b>, les placer tels quels. C’est le plus gros gain.</li>'
-    +'<li><b>Échos, ambiances, nappes</b> : pas de stems, larges tout autour.</li>'
-    +'<li><b>Musique</b> : stems seulement pour placer la voix ou des instruments à part.</li>'
-    +'<li><b>Basses et kick</b> : centrés, l’oreille situe mal le grave.</li></ul>'
-    +'<p>Les stems (Demucs) sont faits pour la musique : sur des bruitages ils répartissent le son au hasard et l’abîment. Ne pas cocher à la fois un fichier et ses stems, ni les pistes séparées et le mix complet : le son compterait deux fois.</p></details>';
+  /* ---------- notice (fenêtre « Select Audio files » et onglet), toujours affichée ---------- */
+  const H=t=>'<div style="font-weight:700;margin:8px 0 2px">'+t+'</div>', UL=a=>'<ul style="padding-left:18px;margin:2px 0">'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+  const NOTICE='<div class="am-notice" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px;line-height:1.5;color:var(--mut)">'
+    +H('1 · Ce qui est lu dans ANIMADÔME, et les stems')
+    +UL(['<b>Lu à la fin</b> : seulement le fichier <b>B</b>. C’est le son que tu entends dans ANIMADÔME.',
+      '<b>Analysés</b> : les fichiers <b>C</b> servent à caler les animations sur chaque piste. Ils ne sont pas joués. Sans C, l’analyse se fait sur B.',
+      'L’analyse sépare en <b>stems</b> (batterie, basse, voix, reste) le fichier marqué <b>Musique</b> (le plus fort s’il y en a plusieurs ; sans aucun, le plus fort de tous). Elle s’en sert puis les efface.',
+      '« Séparer les Stems » <b>garde</b> ces 4 fichiers pour les placer à part en ambisonie.',
+      'Utile pour de la <b>musique</b>. À éviter pour des <b>bruitages</b> : la séparation les répartit au hasard et les abîme.'])
+    +H('2 · Ambisonie')
+    +UL(['« Convertir en ambisonie » réunit les fichiers cochés en <b>un seul fichier</b> qui décrit d’où vient chaque son dans le dôme. ANIMADÔME ne le joue pas : il montre son guide sur la vue 2D, et le décodage vers les enceintes se fait à part.',
+      'Répartition par défaut <b>tout autour</b>, pour un public qui danse partout : pas d’avant ni d’arrière, le milieu de la stéréo vient de partout, la gauche à l’ouest, la droite à l’est. <b>Nord = haut de l’écran</b>.',
+      '<b>Bruitages</b> (explosions, cristaux, lave) : leur donner une position dans l’onglet Ambisonie, c’est là que l’effet s’entend le plus. <b>Musique, échos, ambiances</b> : les laisser répartis.',
+      'Cocher des pistes dont la somme redonne le mix, sans ajouter en plus le mix complet (le son compterait deux fois).'])
+    +'</div>';
+  window.AMBI_NOTICE=NOTICE;
   const warn=(tool,txt)=>' <span class="toolWarn" data-tool="'+tool+'" title="'+txt+'" style="margin:0 0 0 4px"></span>';
-  new MutationObserver(()=>{ const m=document.getElementById('verModal'), h=m&&m.querySelector('.vm-h b'), b=m&&m.querySelector('.vm-b');
-    if(!b||!h||h.textContent!=='Select Audio files'||b.querySelector('.am-sel')) return;
-    const go=[...b.querySelectorAll('button')].find(x=>x.textContent.trim()==='Valider'), at=go&&go.parentElement!==b?go.parentElement:null;   /* la section D se place avant « Valider » */
-    (at||b).insertAdjacentHTML(at?'beforebegin':'beforeend','<div class="am-sel" style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:13px">'
-      +'<div><b>D · Conversion ambisonique</b> (facultatif)'+warn('ffmpeg','La conversion nécessite ffmpeg')+'</div>'
-      +'<label style="margin:6px 0"><input type="checkbox" class="am-conv"> Convertir à la fin de l’analyse (les pistes de B sont alors conservées)</label>'
-      +'<label style="margin:6px 0"><input type="checkbox" class="am-stems"> Garder les stems de la musique, pour les placer à part (fichiers volumineux ; inutile pour des bruitages)</label>'
-      +'<button class="chip am-open">Convertir maintenant ou régler…</button>'+NOTICE+'</div>');
-    const c=b.querySelector('.am-conv'), st=b.querySelector('.am-stems');
-    const send=()=>{ st.disabled=!c.checked; api('plan',JSON.stringify({ convert:c.checked, stems:c.checked&&st.checked })).catch(()=>{}); };
-    c.onchange=send; st.onchange=send; st.disabled=true;
-    b.querySelector('.am-open').onclick=()=>{ m.remove(); openConv(); };
-    api('list').then(t=>{ const p=JSON.parse(t).plan; if(p){ c.checked=!!p.convert; st.checked=!!p.stems; st.disabled=!c.checked; } }).catch(()=>{});
-    if(window.toolApply) toolApply();
-  }).observe(document.body,{ childList:true });
 
   /* ---------- fenêtre ---------- */
   const css=document.createElement('style');
@@ -92,7 +83,7 @@
   const meta=()=>{ const m={}; [].concat(info.sources||[]).forEach(s=>{ m[s.path]=s; }); return m; };
   const srcOf=(m,t)=>m[t.path]||{ label:base(t.path), group:'ajoutés', mb:0 };
   const credit='<div class="am-m" style="margin-top:6px">Encodeur stéréo → ambisonie : Benoît Maillet (<a href="https://github.com/BimBim134/ambisonic" target="_blank" rel="noopener" style="color:inherit">BimBim134/ambisonic</a>).</div>';
-  const notice=box=>NOTICE.replace('<details ',box.querySelector('.am-notice[open]')?'<details open ':'<details ');
+  const notice=()=>'<div style="margin-top:8px">'+NOTICE+'</div>';
   function paint(box,h){ const sc=box.scrollTop; box.innerHTML=h; box.scrollTop=sc; }
 
   function renderTab(){
@@ -116,7 +107,7 @@
       });
       h+='<div class="am-m">Après un changement de placement, « Convertir… » puis « Convertir » réécrit le fichier.</div>';
     }
-    h+=notice(win)+credit;
+    h+=notice()+credit;
     paint(win,h);
   }
 
@@ -146,7 +137,7 @@
       if(!info.encoder) h+='<div style="color:#ff6b6b">Encodeur absent : lance Ambisonie\\ambisonic\\build-cli.ps1 une fois.</div>';
       h+='</div>';
     }
-    h+=notice(box)+credit;
+    h+=notice()+credit;
     paint(box,h);
   }
   function render(){ renderTab(); renderConv(); renderJob(); if(window.toolApply) toolApply(); }
@@ -260,9 +251,9 @@
       }
     }
   }
-  /* direction -> point de la vue 2D, d'après la vraie géométrie (modèle de la vue 3D), vue depuis des oreilles à 1,4 m du sol
-     (hauteur de la 1re rangée de LEDs : c'est l'horizon). Table élévation -> rayon à l'écran, tirée des sommets du dôme. */
-  const EAR=1.4; let elMap=null;
+  /* direction -> point de la vue 2D, d'après la vraie géométrie (modèle de la vue 3D), vue depuis des oreilles à 1 m du sol
+     (moyenne debout / assis / allongé). Table élévation -> rayon à l'écran, tirée des sommets du dôme. */
+  const EAR=1.0; let elMap=null;   /* moyenne d’un public debout, assis ou allongé */
   function elRadius(el){
     if(!elMap){
       const V3=dome3D().V3, earY=-(D3.H-D3.R)/D3.R+EAR/D3.R;
@@ -299,7 +290,7 @@
     if(tot>1e-6){ ox.beginPath(); ox.arc(sx/tot,sy/tot,13,0,2*Math.PI); ox.strokeStyle='#fff'; ox.lineWidth=2.5; ox.stroke(); }
     ox.textAlign='center'; ox.font='700 18px sans-serif'; ox.fillStyle='#000c'; ox.fillRect(CENTER.x-48,8,96,26); ox.fillStyle='#fff'; ox.fillText('▲ NORD',CENTER.x,27);
     ox.font='600 13px sans-serif'; ox.fillStyle='#aab0c4'; ox.fillText('O',18,CENTER.y+4); ox.fillText('E',over.width-18,CENTER.y+4);
-    ox.textAlign='left'; ox.fillText('horizon = 1re rangée de LEDs', 10, over.height-10);
+    ox.textAlign='left'; ox.fillText('horizon = oreilles à 1 m du sol', 10, over.height-10);
   }
   requestAnimationFrame(draw);
   if(guideOn) refresh();
