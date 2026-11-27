@@ -74,7 +74,7 @@
     const m=document.createElement('div'); m.style.cssText='position:fixed;inset:0;background:#000a;z-index:10001;display:flex;align-items:flex-start;justify-content:center;padding-top:14vh';
     m.innerHTML='<div style="width:min(520px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:13px;color:var(--fg);line-height:1.5">'
       +'<div style="font-weight:700;font-size:14px;margin-bottom:6px">Stems à séparer</div>'
-      +'<div style="color:var(--mut)">La piste <b>Musique</b> est toujours séparée en <b>batterie, basse, voix, reste</b> (et la batterie en éléments) : l’analyse en a besoin pour caler les animations.</div>'
+      +'<div style="color:var(--mut)">La piste <b>Musique</b> (ou l’audio A s’il n’y en a pas) est toujours séparée en <b>batterie, basse, voix, reste</b> (et la batterie en éléments) : l’analyse en a besoin pour caler les animations.</div>'
       +'<div style="margin:8px 0 2px;font-weight:600">En plus, pour l’ambisonie (n’agit pas sur les animations) :</div>'
       +opt.map(o=>'<label style="display:flex;gap:6px;align-items:flex-start;margin:4px 0;color:var(--fg)"><input type="checkbox" value="'+o[0]+'" style="margin-top:4px"><span><b>'+o[1]+'</b><br><span style="color:var(--mut);font-size:12px">'+o[2]+'</span></span></label>').join('')
       +'<div style="color:var(--mut);font-size:12px">Utile seulement si la musique contient ces instruments. Les fichiers vont dans l’onglet Ambisonie, « Créer Ambisonie… ».</div>'
