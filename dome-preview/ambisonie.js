@@ -226,11 +226,11 @@
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs');
   let tab=null;
   const isOpen=()=>!!side&&side.classList.contains('ambimode');
-  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); tab.classList.remove('on'); window.AMBI_LOCK=false; if(window.syncTabs) syncTabs(); audioSync(); }
+  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); document.body.classList.remove('ambiTab'); tab.classList.remove('on'); window.AMBI_LOCK=false; selKey=''; if(window.syncTabs) syncTabs(); audioSync(); }
   function open(){
     if(window.geoSetView && side.classList.contains('geomode')) geoSetView(false);
     if(window.eventSetView) eventSetView(false);
-    side.classList.add('ambimode'); tab.classList.add('on'); const d=document.getElementById('tabDesc'); if(d) d.classList.remove('on');
+    side.classList.add('ambimode'); document.body.classList.add('ambiTab'); tab.classList.add('on'); const d=document.getElementById('tabDesc'); if(d) d.classList.remove('on');
     window.AMBI_LOCK=true; try{ if(typeof curveExit==='function') curveExit(); }catch(e){}
     render(); refresh();
   }
@@ -246,8 +246,8 @@
   const showGuide=()=>{ try{ return localStorage.getItem(GKEY)==='1'; }catch(e){ return false; } };
   let guideOn=showGuide(), visBtn=null, ctl=null, zoneOn=false, zoneBtn=null;
   /* barre de l'ambisonie : en bas de la vue (2D / 3D) */
-  css.textContent+='#ambiBar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:94%;line-height:normal}'
-    +'#ambiBar .chip{font-size:11px;padding:3px 10px} #ambiCtl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--mut);background:#000a;border-radius:8px;padding:3px 8px}'
+  css.textContent+='#ambiBar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:flex;gap:6px;align-items:center;flex-wrap:nowrap;justify-content:center;white-space:nowrap;line-height:normal}'
+    +'#ambiBar .chip{font-size:11px;padding:3px 10px} #ambiCtl{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;font-size:11px;color:var(--mut);background:#000a;border-radius:8px;padding:3px 8px}'
     +'#ambiCtl label{display:inline-flex;gap:3px;align-items:center;white-space:nowrap} body.cineOn #ambiBar{display:none}'
     +'.am-sw{position:relative;width:28px;height:15px;border-radius:8px;background:#3a3a50;transition:background .2s;flex:none} .am-sw::after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#ccd;transition:left .2s}'
     +'#ambiZone:checked+.am-sw{background:#ff9f45} #ambiZone:checked+.am-sw::after{left:15px} #ambiZoneLab.off{opacity:.4;cursor:not-allowed}';
@@ -256,12 +256,12 @@
     visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
     visBtn.title='Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son à placer. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
     visBtn.onclick=()=>{ visBtn.blur(); guideOn=!guideOn; visBtn.classList.toggle('on',guideOn); try{ localStorage.setItem(GKEY,guideOn?'1':'0'); }catch(e){} if(guideOn&&!info) refresh(); syncCtl(); };
-    const row1=document.createElement('div'); row1.style.cssText='display:flex;gap:8px;align-items:center;justify-content:center;width:100%'; bar.appendChild(row1); row1.appendChild(visBtn);
+    const row1=document.createElement('div'); row1.style.cssText='display:flex;gap:6px;align-items:center'; bar.appendChild(row1); row1.appendChild(visBtn);
     /* réglages d'affichage : visibles seulement quand la visualisation est cochée */
     ctl=document.createElement('div'); ctl.id='ambiCtl';
     const band=(i,txt)=>'<label title="Afficher cette bande de fréquences"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+BANDS[i]+')">'+txt+'</span></label>';
     ctl.innerHTML=band(0,'grave')+band(1,'médium')+band(2,'aigu')
-      +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:70px"> forts</label>'
+      +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:50px"> forts</label>'
       +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques</label>'
       +'<label id="ambiZoneLab" title="N’entendre et ne voir que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Grisé tant qu’aucune zone n’est sélectionnée."><input type="checkbox" id="ambiZone" hidden><span class="am-sw"></span> écouter la zone</label>';
     bar.appendChild(ctl); { const zl=document.getElementById('ambiZoneLab'); zl.style.cssText='background:#000a;border-radius:8px;padding:3px 8px;font-size:11px;color:var(--mut)'; row1.appendChild(zl); } ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
@@ -369,9 +369,11 @@
       }
       g.globalAlpha=1;
       const G=guide.shared||S||DEF;   /* croix des sons placés (cochés) */
+      crossHit=[];
       for(const x of list){ if(muted.has(x.key)) continue; const p=posAt(x.t,player.currentTime); if(!p) continue;
-        const [cx,cy]=topPos(p[0]+(+G.front),p[1]); g.strokeStyle='#000'; g.lineWidth=6; g.beginPath(); g.moveTo(cx-12,cy); g.lineTo(cx+12,cy); g.moveTo(cx,cy-12); g.lineTo(cx,cy+12); g.stroke();
-        g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); label(g,x.label.length>26?x.label.slice(0,25)+'…':x.label,cx+16,cy-10,13,'left'); }
+        const [cx,cy]=topPos(p[0]+(+G.front),p[1]), sel=x.key===selKey, L=sel?16:12; crossHit.push({ x:cx, y:cy, key:x.key, label:x.label, p });
+        g.strokeStyle='#000'; g.lineWidth=sel?8:6; g.beginPath(); g.moveTo(cx-L,cy); g.lineTo(cx+L,cy); g.moveTo(cx,cy-L); g.lineTo(cx,cy+L); g.stroke();
+        g.strokeStyle=sel?'#ff9f45':'#fff'; g.lineWidth=sel?3.5:2.5; g.stroke(); if(sel){ g.beginPath(); g.arc(cx,cy,L+4,0,2*Math.PI); g.lineWidth=2; g.stroke(); } label(g,x.label.length>26?x.label.slice(0,25)+'…':x.label,cx+16,cy-10,13,'left'); }
     }
     label(g,'NORD ▲',CENTER.x+70,30,18,'left');   /* à droite du sommet : la barre des vues recouvre le haut gauche */ label(g,'SUD',CENTER.x,over.height-118,15);   /* au-dessus de la barre de l'ambisonie */ label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
     label(g,'TOP',CENTER.x,CENTER.y+5,12);
@@ -472,8 +474,72 @@
   window.ambiState=()=>({ audioOn, zoneOn, ctx:actx&&actx.state, players:[...players.values()].map(p=>({ t:+p.el.currentTime.toFixed(2), paused:p.el.paused, ready:p.el.readyState, gL:+p.gL.gain.value.toFixed(2), gR:+p.gR.gain.value.toFixed(2) })) });   /* contrôle depuis la console */
   ['play','pause','seeked','ratechange','volumechange'].forEach(ev=>player.addEventListener(ev,audioSync));
 
+  /* ---------- croix des sons à placer : survol, sélection, déplacement (vue 2D, onglet ouvert) et clefs sur la timeline ---------- */
+  let selKey='', crossHit=[], drag2=null, keyDrag=null, keyPop=null;
+  const tip=document.createElement('div'); tip.style.cssText='position:fixed;z-index:9500;pointer-events:none;background:#111a;border:1px solid #4a4a62;border-radius:6px;padding:3px 8px;font:600 12px system-ui;color:#eee;display:none;white-space:nowrap'; document.body.appendChild(tip);
+  css.textContent+='body.ambiTab #pickTip{display:none!important}';
+  const fmtT=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
+  const fmtPos=p=>'direction '+Math.round(((p[0]%360)+540)%360-180)+'° · hauteur '+Math.round(p[1])+'°';
+  function trackOf(key){ const x=trackList().find(x=>x.key===key); return x&&x.t; }
+  function canvasXY(ev){ const r=dome.getBoundingClientRect(); return [(ev.clientX-r.left)*874/r.width,(ev.clientY-r.top)*836/r.height]; }
+  function dirFromXY(x,y){   /* inverse de topPos : direction (azimut, élévation) d'un point de la vue 2D */
+    const dx=x-CENTER.x, dy=y-CENTER.y, rad=Math.hypot(dx,dy), G=S||DEF; let az=Math.atan2(-dx,-dy)/D2R-(+G.front||0);
+    elRadius(0); let lo=0, hi=90; for(let k=0;k<30;k++){ const m=(lo+hi)/2; if(elRadius(m)>rad) lo=m; else hi=m; }
+    return [Math.round(((az%360)+540)%360-180), Math.round((lo+hi)/2)];
+  }
+  function setKey(t,time,az,el){   /* clef à l'instant donné (remplace une clef à moins de 0,15 s) */
+    t.traj=t.traj||[]; let k=t.traj.find(q=>Math.abs(q[0]-time)<.15);
+    if(k){ k[1]=az; k[2]=el; } else { k=[Math.round(time*20)/20,az,el]; t.traj.push(k); t.traj.sort((a,b)=>a[0]-b[0]); }
+    t.mode='path'; if(t.traj.length===1){ t.az=az; t.el=el; } return k;
+  }
+  const crossesOn=()=>isOpen()&&guideOn&&guide&&!guide.shared&&topVisible();
+  wrap&&wrap.addEventListener('pointermove',ev=>{
+    if(drag2){ const [x,y]=canvasXY(ev), p=dirFromXY(x,y), t=trackOf(drag2.key); if(t){ drag2.k[1]=p[0]; drag2.k[2]=p[1]; if(t.traj.length===1){ t.az=p[0]; t.el=p[1]; } } tip.textContent=drag2.label+' · '+fmtPos(p); tip.style.left=(ev.clientX+14)+'px'; tip.style.top=(ev.clientY+10)+'px'; return; }
+    if(!crossesOn()){ tip.style.display='none'; return; }
+    const [x,y]=canvasXY(ev), h=crossHit.find(c=>Math.hypot(c.x-x,c.y-y)<16);
+    if(h){ tip.textContent=h.label+' · '+fmtPos(h.p); tip.style.left=(ev.clientX+14)+'px'; tip.style.top=(ev.clientY+10)+'px'; tip.style.display='block'; dome.style.cursor='grab'; }
+    else { tip.style.display='none'; if(dome.style.cursor==='grab') dome.style.cursor=''; }
+  },true);
+  wrap&&wrap.addEventListener('pointerdown',ev=>{
+    if(!crossesOn()||ev.button!==0) return; const [x,y]=canvasXY(ev), h=crossHit.find(c=>Math.hypot(c.x-x,c.y-y)<16); if(!h) return;
+    ev.preventDefault(); ev.stopImmediatePropagation(); selKey=h.key; const t=trackOf(h.key); if(!t) return;
+    const k=setKey(t,player.currentTime,h.p[0],h.p[1]); drag2={ key:h.key, k, label:h.label }; try{ wrap.setPointerCapture(ev.pointerId); }catch(e){} dome.style.cursor='grabbing'; tip.style.display='block';
+  },true);
+  addEventListener('pointerup',()=>{ if(drag2){ drag2=null; dome.style.cursor=''; tip.style.display='none'; save(); render(); } if(keyDrag){ const kd=keyDrag; keyDrag=null; if(!kd.moved) showKey(kd); save(); } },true);
+
+  /* clefs du son sélectionné, dessinées par-dessus la timeline */
+  const tlc=document.getElementById('tl'); let tov=null, tox=null;
+  function keyGeo(){ const r=tlc.getBoundingClientRect(); return { r, X:t=>r.left+(t-VW0)/(VW1-VW0)*r.width, T:cx=>VW0+(cx-r.left)/r.width*(VW1-VW0), y:r.bottom-11 }; }
+  function keyAt(ev){ const t=selKey&&trackOf(selKey); if(!t||!t.traj||!t.traj.length) return null; const g=keyGeo(); for(let i=0;i<t.traj.length;i++){ if(Math.abs(g.X(t.traj[i][0])-ev.clientX)<=7&&Math.abs(g.y-ev.clientY)<=9) return { t, i }; } return null; }
+  window.ambiTlCursor=ev=>keyAt(ev)?'ew-resize':'default';
+  window.ambiTlDown=ev=>{ const h=keyAt(ev); if(!h) return false;
+    if(ev.altKey){ h.t.traj.splice(h.i,1); if(!h.t.traj.length){ h.t.mode='fixed'; delete h.t.traj; } save(); render(); return true; }   /* Alt+clic : supprime la clef */
+    keyDrag={ t:h.t, k:h.t.traj[h.i], x0:ev.clientX, moved:false }; try{ tlc.setPointerCapture(ev.pointerId); }catch(e){} return true; };
+  tlc.addEventListener('pointermove',ev=>{ if(!keyDrag) return; ev.stopImmediatePropagation(); if(!keyDrag.moved&&Math.abs(ev.clientX-keyDrag.x0)<4) return; keyDrag.moved=true;
+    const P=keyDrag.t.traj, i=P.indexOf(keyDrag.k), g=keyGeo(), lo=i>0?P[i-1][0]+.05:0, hi=i<P.length-1?P[i+1][0]-.05:(typeof DUR==='number'?DUR:1e9);
+    keyDrag.k[0]=Math.round(Math.min(hi,Math.max(lo,g.T(ev.clientX)))*20)/20; },true);   /* une clef ne passe jamais la précédente ou la suivante */
+  function showKey(kd){   /* clic sur une clef : sa position en degrés (modifiable) */
+    if(keyPop) keyPop.remove(); const g=keyGeo(), k=kd.k;
+    keyPop=document.createElement('div'); keyPop.style.cssText='position:fixed;z-index:9600;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:12px system-ui;color:var(--fg);display:flex;gap:8px;align-items:center';
+    keyPop.innerHTML='<b>'+fmtT(k[0])+'</b><label>direction° <input type="number" step="5" value="'+Math.round(k[1])+'" style="width:52px"></label><label>hauteur° <input type="number" step="5" min="0" max="90" value="'+Math.round(k[2])+'" style="width:46px"></label><button class="chip">OK</button>';
+    document.body.appendChild(keyPop); keyPop.style.left=Math.max(8,g.X(k[0])-120)+'px'; keyPop.style.top=(g.r.top-44)+'px';
+    const [ia,ie]=keyPop.querySelectorAll('input'); keyPop.addEventListener('keydown',e=>e.stopPropagation());
+    const apply=()=>{ k[1]=+ia.value||0; k[2]=Math.max(0,Math.min(90,+ie.value||0)); if(kd.t.traj.length===1){ kd.t.az=k[1]; kd.t.el=k[2]; } save(); };
+    ia.oninput=ie.oninput=apply; keyPop.querySelector('button').onclick=()=>{ keyPop.remove(); keyPop=null; render(); };
+  }
+  function drawKeys(){
+    const show=isOpen()&&selKey&&trackOf(selKey);
+    if(!show){ if(tov) tov.style.display='none'; return; }
+    if(!tov){ tov=document.createElement('canvas'); tov.style.cssText='position:fixed;pointer-events:none;z-index:30;background:transparent'; document.body.appendChild(tov); tox=tov.getContext('2d'); }
+    const g=keyGeo(), W=Math.round(g.r.width), H=24; if(tov.width!==W){ tov.width=W; tov.height=H; }
+    Object.assign(tov.style,{ display:'block', left:g.r.left+'px', top:(g.y-12)+'px', width:W+'px', height:H+'px', background:'transparent' }); tox.clearRect(0,0,W,H);
+    const t=trackOf(selKey), P=(t.traj||[]); tox.strokeStyle='#ff9f4588'; tox.lineWidth=2;
+    if(P.length>1){ tox.beginPath(); tox.moveTo(g.X(P[0][0])-g.r.left,12); tox.lineTo(g.X(P[P.length-1][0])-g.r.left,12); tox.stroke(); }
+    P.forEach(k=>{ const x=g.X(k[0])-g.r.left; if(x<-8||x>W+8) return; tox.beginPath(); tox.moveTo(x,5); tox.lineTo(x+6,12); tox.lineTo(x,19); tox.lineTo(x-6,12); tox.closePath(); tox.fillStyle=(keyDrag&&keyDrag.k===k)?'#fff':'#ff9f45'; tox.fill(); tox.strokeStyle='#000'; tox.lineWidth=1; tox.stroke(); });
+  }
+
   function frame(){
-    requestAnimationFrame(frame);
+    requestAnimationFrame(frame); drawKeys();
     const top=topVisible();
     if(!top){ if(over) over.style.display='none'; return; }
     const list=trackList(); if(guide){ update(list); frameT=performance.now(); }
