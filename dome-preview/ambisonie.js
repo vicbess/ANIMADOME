@@ -1,23 +1,31 @@
-/* Onglet « Ambisonie » (panneau de droite) : tout ce qui concerne l'ambisonie se fait ici. Ajouter des sons, les placer,
-   convertir (tools/ambi.ps1 via /api/rec-ambi) et voir « d'où vient le son » : dessus (sur la vue 2D), face et côté.
-   Encodeur stéréo -> ambisonie de Benoît Maillet (BimBim134/ambisonic).
+/* Ambisonie : tout ce qui concerne le son dans le dôme.
+   - Onglet « Ambisonie » (panneau de droite) : choix des sons convertis à écouter / afficher (coché = entendu + carte + croix),
+     réglages d'affichage, bouton « Créer Ambisonie… » qui ouvre la fenêtre de création (sons, placement, conversion).
+   - Bouton « Visualiser ambisonie » dans la barre des vues : carte d'influence sous les LEDs de la vue 2D, croix des sons placés, points cardinaux.
+   - Dans l'onglet, chaque son converti est lu à part (copie d'écoute MP3) à la place de l'audio du mix, pour pouvoir le couper ;
+     la timeline y est en lecture seule (window.AMBI_LOCK, lu par show.template.html).
+   Conversion : tools/ambi.ps1 via /api/rec-ambi. Encodeur stéréo -> ambisonie de Benoît Maillet (BimBim134/ambisonic).
    Convention ambiX : azimut 0 = nord (haut de la vue 2D), +90 = ouest ; élévation 0 = horizon, 90 = sommet. */
 (function(){
   if(window.REC_ID || !window.MIX) return;
   const slug=MIX.slug, qm=encodeURIComponent(slug), D2R=Math.PI/180;
   const dome=document.getElementById('dome'), player=document.getElementById('au'), wrap=dome&&dome.parentElement;
-  const GKEY='animadome.ambiGuide', VKEY='animadome.ambiView';
+  const BANDS=['200,70,40','60,170,95','60,120,200'];   /* couleurs grave / médium / aigu, atténuées : lisibles sans éblouir */
+  const GKEY='animadome.ambiGuide', VKEY='animadome.ambiView', MKEY='animadome.ambiMute.'+slug;
   const DEF={ order:2, mode:'around', spread:1.5, height:60, front:0, gain:0.45, format:'wv' };
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const api=(act,body)=>fetch('/api/rec-ambi?do='+act+'&mix='+qm,{ method:'POST', headers:{ 'X-Animadome':'1' }, body:body||'' }).then(r=>r.text());
-  let info=null, S=null, win=null /* contenu de l'onglet */, solo='' /* piste vue seule sur le guide */, polling=false, guide=null, guideStamp='', loadErr='', note='';
-  let view={ bands:[true,true,true], focus:40, attacks:false };   /* affichage du guide seulement : ne change pas le fichier */
-  try{ Object.assign(view,JSON.parse(localStorage.getItem(VKEY)||'{}')); }catch(e){}
-  const saveView=()=>{ try{ localStorage.setItem(VKEY,JSON.stringify(view)); }catch(e){} };
-
-  /* ---------- réglages ---------- */
+  const norm=p=>String(p).replace(/\\/g,'/').toLowerCase();
   const base=p=>String(p).split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
   const parentOfStem=p=>{ const a=String(p).split('/'); return a.length>2 ? a[a.length-2] : ''; };
+  let info=null, S=null, win=null /* onglet */, conv=null /* fenêtre « Créer Ambisonie » */, polling=false, guide=null, guideStamp='', loadErr='', note='';
+  let view={ bands:[true,true,true], focus:40, attacks:false };   /* affichage seulement : ne change pas le fichier */
+  try{ Object.assign(view,JSON.parse(localStorage.getItem(VKEY)||'{}')); }catch(e){}
+  const saveView=()=>{ try{ localStorage.setItem(VKEY,JSON.stringify(view)); }catch(e){} };
+  let muted=new Set(); try{ muted=new Set(JSON.parse(localStorage.getItem(MKEY)||'[]')); }catch(e){}   /* sons décochés (par défaut tout est coché) */
+  const saveMuted=()=>{ try{ localStorage.setItem(MKEY,JSON.stringify([...muted])); }catch(e){} };
+
+  /* ---------- réglages de création ---------- */
   const newTrack=(path,on)=>({ path, on, mode:'stereo', az:0, el:30, width:60, gain:1 });
   function merge(){
     const sv=info.saved||(S?S:{}), old=(S&&S.tracks)||(sv.tracks)||[], byPath={}; [].concat(old||[]).forEach(t=>{ byPath[t.path]=t; });
@@ -52,34 +60,28 @@
       let j; try{ j=JSON.parse(await api('status')); }catch(e){ continue; }
       info.job=j; renderJob(); if(!j.running) break;
     }
-    polling=false; const last=info.job; await refresh(); if(info){ info.job=last; renderJob(); }
+    polling=false; const last=info.job; stopPlayers(); await refresh(); if(info){ info.job=last; renderJob(); }
   }
 
-  /* ---------- contenu de l'onglet ---------- */
+  /* ---------- styles ---------- */
   const css=document.createElement('style');
   css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:block;flex:1;min-height:0;overflow:auto} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
-    +'#ambiWin button{font-size:12px;padding:4px 10px} #ambiWin input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
-    +'#ambiWin select{font-size:12px;padding:2px 4px} .am-t{border-top:1px solid var(--line);padding:6px 0} .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} .am-n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-    +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} #ambiWin pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
-    +'#ambiViews{display:none;font-size:12px;color:var(--fg);flex:none;width:clamp(230px,21vw,430px);min-height:0;max-height:max(var(--domeH0),var(--domeH));overflow-y:auto;overflow-x:hidden;background:#000;border-radius:0 8px 8px 0;margin-left:-16px;padding:12px 12px 8px;box-sizing:border-box;flex-direction:column} .am-lab{font:700 13px system-ui;letter-spacing:1px;margin-top:10px} .am-foot{margin-top:auto;padding-top:10px;line-height:1.45} #amTop{display:none;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:700 13px system-ui;letter-spacing:1px;line-height:1.2;color:#fff;pointer-events:none;z-index:3} #ambiViews .am-view{max-width:none} #ambiViews input[type=range]{accent-color:#ff9f45}'
-    +'body.ambiView:not(.cineOn) #ambiViews{display:flex} body.ambiView:not(.cineOn) #amTop{display:block} body.ambiView:not(.cineOn) #dome{height:auto!important;min-height:0!important;width:min(calc(var(--domeH) * 874 / 836),44vw)!important} body.ambiView:not(.cineOn) .domewrap{background:#000;border-radius:8px 0 0 8px} body.ambiView:not(.cineOn) #dome{border-radius:8px 0 0 8px}'
-    +'body.ambiView:not(.cineOn) #pickTip,body.ambiView:not(.cineOn) #gtClear{display:none!important} @media (max-width:820px){#ambiViews{width:100%;height:auto}}'
-    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2} .am-view{width:100%;display:block;flex:none;background:#000;border:0;margin:2px 0}';
+    +'#ambiConv{position:fixed;inset:0;background:#000a;z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding-top:5vh} #ambiConv .am-box{width:min(680px,94vw);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:12px;color:var(--fg)}'
+    +':is(#ambiWin,#ambiConv) button{font-size:12px;padding:4px 10px} :is(#ambiWin,#ambiConv) input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
+    +':is(#ambiWin,#ambiConv) select{font-size:12px;padding:2px 4px} .am-t{border-top:1px solid var(--line);padding:6px 0} .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} .am-n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} :is(#ambiWin,#ambiConv) pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
+    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2;mix-blend-mode:screen} .am-box-intro{border:1px solid var(--line);border-radius:8px;padding:8px 12px;line-height:1.5;color:var(--mut)}';
   document.head.appendChild(css);
 
   const warn=(tool,txt)=>' <span class="toolWarn" data-tool="'+tool+'" title="'+txt+'" style="margin:0 0 0 4px"></span>';
   const num=(k,v,step,min,max,extra)=>'<input type="number" data-k="'+k+'" value="'+v+'" step="'+step+'" min="'+min+'" max="'+max+'" '+(extra||'')+'>';
-  const showGuide=()=>{ try{ return localStorage.getItem(GKEY)==='1'; }catch(e){ return false; } };
-
-  const INTRO='<div style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;line-height:1.5;color:var(--mut)">'
-    +'<div class="am-h" style="color:var(--fg)">Que fait-on ici ?</div>'
-    +'On fabrique <b>un fichier ambisonique</b> : il dit d’où vient chaque son dans le dôme. ANIMADÔME ne le joue pas (tu entends toujours l’audio du mix) ; il servira aux enceintes du dôme.'
-    +'<ol style="padding-left:18px;margin:4px 0"><li><b>Les sons</b> : coche ceux à mettre dans le fichier, ajoute les tiens.</li>'
-    +'<li><b>Place-les</b> : « répartie » étale le son tout autour (musique, ambiances) ; « position fixe » le pose à un endroit (bruitages).</li>'
-    +'<li><b>Convertis</b>, puis regarde, à gauche, d’où vient le son pendant la lecture.</li></ol>'
-    +'La somme des sons cochés doit redonner le mix : ne coche pas à la fois le mix complet et ses pistes. <b>Nord = haut de la vue 2D.</b></div>';
   const credit='<div class="am-m" style="margin-top:8px">Encodeur stéréo → ambisonie : Benoît Maillet (<a href="https://github.com/BimBim134/ambisonic" target="_blank" rel="noopener" style="color:inherit">BimBim134/ambisonic</a>).</div>';
 
+  /* ---------- fenêtre « Créer Ambisonie » ---------- */
+  const CONV_INTRO='<div class="am-box-intro"><b style="color:var(--fg)">Créer le fichier ambisonique</b> : il dit d’où vient chaque son dans le dôme, pour les enceintes. '
+    +'<ol style="padding-left:18px;margin:4px 0"><li><b>Les sons</b> : coche ceux à mettre dans le fichier, ajoute les tiens. Leur somme doit redonner le mix : ne coche pas à la fois le mix complet et ses pistes.</li>'
+    +'<li><b>Leur place</b> : « répartie » étale le son tout autour (musique, ambiances) ; « position fixe » le pose à un endroit (bruitages). Pas de stems pour des bruitages.</li>'
+    +'<li><b>Convertir</b> : écrit le fichier, le guide visuel et une copie d’écoute légère de chaque son.</li></ol><b>Nord = haut de la vue 2D.</b></div>';
   function soundsHtml(){
     const m={}; [].concat(info.sources||[]).forEach(s=>{ m[s.path]=s; });
     const kind={ mix:'audio du mix', pistes:'piste', stems:'stem', 'ajoutés':'ajouté' };
@@ -88,7 +90,6 @@
       const s=m[t.path]||{ label:base(t.path), group:'ajoutés', mb:'?' };
       h+='<div class="am-t" data-i="'+i+'"><div class="am-r"><input type="checkbox" data-k="on" title="Mettre ce son dans le fichier ambisonique" '+(t.on?'checked':'')+'><span class="am-n" title="'+esc(t.path)+'">'+esc(s.label)+'</span>'
         +'<span class="am-m">'+(kind[s.group]||esc(s.group))+(s.missing?' · introuvable':' · '+s.mb+' Mo')+'</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">'
-        +(guide&&t.on?'<label title="Voir seulement ce son sur le guide"><input type="checkbox" data-a="solo" data-p="'+esc(t.path)+'" '+(solo===t.path?'checked':'')+'> voir seul</label>':'')
         +(s.group!=='stems'&&!s.missing?'<button class="chip" data-a="stems" title="Séparer une MUSIQUE en 4 stems (batterie, basse, voix, reste) pour les placer à part. Long. À éviter sur des bruitages.">→ stems'+warn('analysis','Nécessite les outils d’analyse (Python, demucs) et ffmpeg')+'</button>':'')
         +(s.group==='ajoutés'?'<button class="chip" data-a="remove" title="Retirer de la liste (le fichier n’est pas effacé)">✕</button>':'')+'</span></div>';
       if(t.on){
@@ -110,34 +111,46 @@
       +'<div class="am-r"><label title="Finesse des directions : (ordre + 1)² canaux. Ordre 2 conseillé ; ses 4 premiers canaux forment l’ordre 1.">ordre <select data-g="order">'+[1,2,3].map(o=>'<option value="'+o+'"'+(+S.order===o?' selected':'')+'>'+o+' ('+((o+1)*(o+1))+' canaux)</option>').join('')+'</select></label>'
       +'<label title="Fait tourner tout le champ sonore (degrés, + = vers l’ouest). 0 = nord en haut de l’écran.">rotation° '+num('front',S.front,5,-180,180,'data-g="front"')+'</label><label title="Gain de sortie (0,45 ≈ niveau de l’encodeur d’origine)">gain '+num('gain',S.gain,0.05,0,2,'data-g="gain"')+'</label>'
       +'<label>format <select data-g="format"><option value="wv"'+(S.format==='wv'?' selected':'')+'>WavPack sans perte (.wv)</option><option value="wav"'+(S.format==='wav'?' selected':'')+'>WAV 24 bits</option></select></label></div>'
-      +'<div class="am-r"><button class="chip am-go" data-a="encode" title="Écrit le fichier ambisonique (ambiX) et le guide dans mixes/'+esc(slug)+'/ambisonie/">Convertir'+warn('ffmpeg','La compression WavPack nécessite ffmpeg')+'</button><button class="chip" data-a="guide" title="Calcule seulement le guide visuel, sans écrire le fichier ambisonique (rapide)">Guide seul</button><button class="chip" data-a="open" title="Ouvrir le dossier des résultats">Dossier</button></div><div id="ambiJob"></div>';
+      +'<div class="am-r"><button class="chip am-go" data-a="encode" title="Écrit le fichier ambisonique (ambiX), le guide et les copies d’écoute dans mixes/'+esc(slug)+'/ambisonie/">Convertir'+warn('ffmpeg','La compression WavPack nécessite ffmpeg')+'</button><button class="chip" data-a="guide" title="Calcule seulement le guide visuel et les copies d’écoute, sans écrire le fichier ambisonique (plus rapide)">Guide seul</button><button class="chip" data-a="open" title="Ouvrir le dossier des résultats">Dossier</button></div><div class="am-job"></div>';
     const out=[].concat(info.outputs||[]); if(out.length) h+='<div class="am-m">'+out.map(o=>esc(o.name)+' · '+o.mb+' Mo · '+esc(o.date)).join('<br>')+'</div>';
     if(!info.encoder) h+='<div style="color:#ff6b6b">Encodeur absent : lance Ambisonie\\ambisonic\\build-cli.ps1 une fois.</div>';
     return h+'</div>';
   }
-  function viewHtml(){
-    let h='<div class="am-m">'+guideNote()+'</div>';
-    if(!guide) return h;
-    const band=(i,txt,col)=>'<label title="Afficher cette bande de fréquences"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+col+')">'+txt+'</span></label>';
-    h+='<div class="am-r"><label title="Dessus : par-dessus la vue 2D. Rouge = grave, vert = médium, bleu = aigu, cercle blanc = centre du son."><input type="checkbox" data-a="showguide" '+(showGuide()?'checked':'')+'> afficher la vue TOP</label></div>'
-      +'<div class="am-r">'+band(0,'grave (&lt; 200 Hz)',BANDS[0])+band(1,'médium',BANDS[1])+band(2,'aigu (&gt; 2 kHz)',BANDS[2])+'</div>'
-      +'<div class="am-r"><label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:120px"> sons forts</label>'
-      +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques seules</label></div>'
-      +'<div class="am-lab">FRONT</div><canvas class="am-view" id="amFace" width="440" height="200"></canvas>'
-      +'<div class="am-lab">SIDE</div><canvas class="am-view" id="amSide" width="440" height="200"></canvas>'
-      +'<div class="am-m am-foot">Horizon = oreilles à 1 m du sol. La stéréo ne contient pas d’infos de hauteur : l’ambisonie occupe toutes les hauteurs en fonction du réglage « hauteur° ». Seul un son placé à la main montre une hauteur précise.</div>';
+  function renderConv(){
+    if(!conv) return; const box=conv.querySelector('.am-box');
+    let h='<div class="am-r"><b style="font-size:14px">Créer Ambisonie · '+esc(slug)+'</b><button class="chip" data-a="closeconv" style="margin-left:auto" title="Fermer (une conversion en cours continue)">✕</button></div>'+CONV_INTRO;
+    if(loadErr) h+='<div style="color:#ff6b6b;margin-top:6px">'+esc(loadErr)+'</div>';
+    else if(!info||!S) h+='<div class="am-m">chargement…</div>';
+    else h+=soundsHtml()+convertHtml();
+    const sc=box.scrollTop; box.innerHTML=h+credit; box.scrollTop=sc;
+  }
+
+  /* ---------- onglet ---------- */
+  function tabHtml(){
+    let h='<div class="am-box-intro">Ici on <b>écoute et regarde</b> le son dans le dôme, son par son. Coche un son pour l’entendre et voir sa carte (et sa croix s’il est placé) ; décoche-le pour le couper et le cacher. '
+      +'La carte (2D) ou le nuage de points (3D) s’affiche sous les LEDs avec <b>« Visualiser ambisonie »</b>, dans la barre des vues. Dans cet onglet la timeline sert seulement à se déplacer.</div>';
+    h+='<div class="am-r" style="margin-top:6px"><button class="chip am-go" data-a="conv" title="Choisir les sons, les placer et convertir">Créer Ambisonie…'+warn('ffmpeg','La conversion nécessite ffmpeg')+'</button></div><div class="am-job"></div>';
+    if(loadErr) return h+'<div style="color:#ff6b6b">'+esc(loadErr)+'</div>';
+    if(!info||!S) return h+'<div class="am-m">chargement…</div>';
+    if(!guide) return h+'<div class="am-m">Pas encore d’ambisonie pour ce mix : clique sur « Créer Ambisonie… ».</div>';
+    const list=trackList(), ready=listenReady();
+    h+='<div class="am-t"><div class="am-h">Sons de l’ambisonie</div>';
+    if(guide.shared) h+='<div class="am-m">Carte publiée par '+esc(guide.shared.from)+' avec les phases (sans écoute son par son). « Guide seul » la remplace par la tienne.</div>';
+    list.forEach(x=>{
+      const t=x.t||{}, where=t.mode==='fixed'?'position fixe · '+Math.round(t.az)+'° / '+Math.round(t.el)+'°':t.mode==='path'?'trajectoire':'répartie';
+      h+='<div class="am-r"><label style="min-width:0;flex:1"><input type="checkbox" data-a="act" data-key="'+esc(x.key)+'" '+(muted.has(x.key)?'':'checked')+'> <span class="am-n" title="'+esc(x.file)+'">'+esc(x.label)+'</span></label><span class="am-m">'+where+'</span></div>';
+    });
+    h+='<div class="am-m">'+(ready?'Tu entends les sons cochés (copies d’écoute) à la place de l’audio du mix.':(guide.shared?'Tu entends l’audio du mix.':'Copies d’écoute absentes : relance « Guide seul » dans « Créer Ambisonie… » pour entendre les sons un par un. En attendant, tu entends l’audio du mix.'))+'</div></div>';
+    h+='<div class="am-t am-m">Affichage (bandes, détail, attaques) et « Écouter la zone » : dans la barre des vues, à côté de « Visualiser ambisonie ». Horizon = oreilles à 1 m du sol. La stéréo ne contient pas d’information de hauteur : un son « répartie » occupe toutes les hauteurs jusqu’au réglage « hauteur° » ; seul un son placé a une hauteur précise.</div>';
     return h;
   }
   function render(){
-    if(!win) return;
-    let h=INTRO;
-    if(loadErr) h+='<div style="color:#ff6b6b;margin-top:6px">'+esc(loadErr)+'</div>';
-    else if(!info) h+='<div class="am-m">chargement…</div>';
-    else h+=soundsHtml()+convertHtml();
-    const sc=win.scrollTop; win.innerHTML=h+credit; win.scrollTop=sc; if(views) views.innerHTML=(info&&!loadErr)?viewHtml():''; renderJob(); if(window.toolApply) toolApply();
+    if(win){ const sc=win.scrollTop; win.innerHTML=tabHtml()+credit; win.scrollTop=sc; }
+    renderConv(); renderJob(); if(window.toolApply) toolApply();
   }
-  function renderJob(){
-    const box=win&&win.querySelector('#ambiJob'); if(!box) return; const j=info&&info.job;
+  function renderJob(){ document.querySelectorAll('#ambiWin .am-job, #ambiConv .am-job').forEach(jobInto); }
+  function jobInto(box){
+    const j=info&&info.job;
     if(!j||!j.type){ box.innerHTML=''; return; }
     const what=j.type==='stems'?'Séparation en stems':'Conversion';
     if(j.running) box.innerHTML='<div class="am-r"><span>'+what+' : '+esc(j.label||'démarrage')+' · '+Math.round(j.progress*100)+' %</span><button class="chip" data-a="cancel" style="margin-left:auto">Annuler</button></div><div class="am-bar"><i style="width:'+(j.progress*100)+'%"></i></div>';
@@ -161,10 +174,11 @@
   }
   function onClick(e){
     const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a, row=el.closest('[data-i]');
-    if(a==='solo'){ solo=el.checked?el.dataset.p:''; win.querySelectorAll('input[data-a=solo]').forEach(x=>{ x.checked=x.dataset.p===solo; }); shown.fill(0); return; }
-    if(a==='showguide'){ try{ localStorage.setItem(GKEY,el.checked?'1':'0'); }catch(x){} guideOn=el.checked; return; }
+    if(a==='conv'){ openConv(); return; }
+    if(a==='closeconv'){ conv.remove(); conv=null; return; }
+    if(a==='act'){ const k=el.dataset.key; if(el.checked) muted.delete(k); else muted.add(k); saveMuted(); shown.fill(0); return; }
     if(a==='add'){ api('pick').then(addFiles); return; }
-    if(a==='remove'){ const t=S.tracks[+row.dataset.i]; S.tracks.splice(+row.dataset.i,1); info.sources=[].concat(info.sources||[]).filter(s=>s.path!==t.path); if(solo===t.path) solo=''; render(); save(); return; }
+    if(a==='remove'){ const t=S.tracks[+row.dataset.i]; S.tracks.splice(+row.dataset.i,1); info.sources=[].concat(info.sources||[]).filter(s=>s.path!==t.path); render(); save(); return; }
     if(a==='stems'){ const t=S.tracks[+row.dataset.i]; if(confirm('Séparer « '+base(t.path)+' » en 4 stems ?\nC’est long (plusieurs dizaines de minutes sur un mix d’une heure) et les fichiers sont gros.')) launch('stems',JSON.stringify({ path:t.path })); return; }
     if(a==='encode'||a==='guide') launch('start',JSON.stringify(Object.assign({ guideOnly:a==='guide' },S)));
     if(a==='cancel') api('cancel');
@@ -174,111 +188,126 @@
     const el=e.target, g=el.dataset.g, k=el.dataset.k, v=el.dataset.v, row=el.closest('[data-i]');
     if(v){ if(v==='band') view.bands[+el.dataset.b]=el.checked; else view[v]=v==='attacks'?el.checked:+el.value; shown.fill(0); saveView(); return; }
     if(g){ S[g]=(g==='format'||g==='mode')?el.value:g==='spread'?+el.value/180:+el.value; save(); if(g==='mode') render(); return; }
-    if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; save(); if(k==='on'||k==='mode'){ if(!t.on&&solo===t.path) solo=''; note=''; render(); } }
+    if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; save(); if(k==='on'||k==='mode'){ note=''; render(); } }
+  }
+  function wire(box){
+    box.addEventListener('click',onClick); box.addEventListener('change',onChange);
+    box.addEventListener('input',e=>{ if(e.target.type==='number'||e.target.type==='range') onChange(e); });
+    box.addEventListener('keydown',e=>e.stopPropagation());
+  }
+  function openConv(){
+    if(conv) return;
+    conv=document.createElement('div'); conv.id='ambiConv'; conv.innerHTML='<div class="am-box"></div>'; document.body.appendChild(conv); wire(conv);
+    conv.addEventListener('pointerdown',ev=>{ if(ev.target===conv){ conv.remove(); conv=null; } });
+    render(); refresh();
   }
 
   /* ---------- onglet du panneau de droite ---------- */
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs');
-  let tab=null, views=null;
-  const stage=document.querySelector('.stage'), rightcol=side&&side.closest('.rightcol');
-  const layout=on=>{ document.body.classList.toggle('ambiView',on); dispatchEvent(new Event('resize')); };
+  let tab=null;
   const isOpen=()=>!!side&&side.classList.contains('ambimode');
-  function shut(){ if(!isOpen()) return; layout(false); side.classList.remove('ambimode'); tab.classList.remove('on'); if(window.syncTabs) syncTabs(); }
+  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); tab.classList.remove('on'); window.AMBI_LOCK=false; if(window.syncTabs) syncTabs(); audioSync(); }
   function open(){
     if(window.geoSetView && side.classList.contains('geomode')) geoSetView(false);
     if(window.eventSetView) eventSetView(false);
     side.classList.add('ambimode'); tab.classList.add('on'); const d=document.getElementById('tabDesc'); if(d) d.classList.remove('on');
-    layout(true); render(); refresh();
+    window.AMBI_LOCK=true; try{ if(typeof curveExit==='function') curveExit(); }catch(e){}
+    render(); refresh();
   }
   if(tabs){
-    tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Spatialiser le son du mix dans le dôme (fichier ambisonique) et voir d’où il vient';
+    tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Écouter et voir le son dans le dôme, son par son ; créer le fichier ambisonique';
     tab.onclick=()=>{ tab.blur(); open(); }; tabs.appendChild(tab);
-    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win);
-    win.addEventListener('click',onClick); win.addEventListener('change',onChange);
-    win.addEventListener('input',e=>{ if(e.target.type==='number'||e.target.type==='range') onChange(e); });
-    win.addEventListener('keydown',e=>e.stopPropagation());
-    if(stage&&rightcol){ views=document.createElement('div'); views.id='ambiViews'; stage.insertBefore(views,rightcol); const top=document.createElement('div'); top.id='amTop'; top.textContent='TOP'; if(wrap) wrap.appendChild(top); views.addEventListener('click',onClick); views.addEventListener('change',onChange); views.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); }); }
+    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win); wire(win);
     for(const id of ['tabDesc','tabEvent']){ const t=document.getElementById(id); if(t) t.addEventListener('click',shut); }
     new MutationObserver(()=>{ if(side.classList.contains('eventmode')||side.classList.contains('geomode')) shut(); }).observe(side,{ attributes:true, attributeFilter:['class'] });
   }
 
+  /* ---------- bouton « Visualiser ambisonie » dans la barre des vues ---------- */
+  const showGuide=()=>{ try{ return localStorage.getItem(GKEY)==='1'; }catch(e){ return false; } };
+  let guideOn=showGuide(), visBtn=null, ctl=null, zoneOn=false, zoneBtn=null;
+  { const b2=document.getElementById('b2d'), row=b2&&b2.parentElement;
+    if(row){ visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
+      visBtn.title='Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son placé. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
+      visBtn.onclick=()=>{ visBtn.blur(); guideOn=!guideOn; visBtn.classList.toggle('on',guideOn); try{ localStorage.setItem(GKEY,guideOn?'1':'0'); }catch(e){} if(guideOn&&!info) refresh(); syncCtl(); };
+      row.appendChild(visBtn);
+      /* réglages d'affichage (ancienne vue dédiée) : visibles seulement quand la visualisation est cochée */
+      ctl=document.createElement('div'); ctl.className='vsel'; ctl.id='ambiCtl'; ctl.style.cssText='flex-wrap:wrap;gap:8px;align-items:center;font-size:11px;color:var(--mut)';
+      const band=(i,txt)=>'<label title="Afficher cette bande de fréquences" style="gap:3px"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+BANDS[i]+')">'+txt+'</span></label>';
+      ctl.innerHTML=band(0,'grave')+band(1,'médium')+band(2,'aigu')
+        +'<label title="À gauche : tous les détails. À droite : seulement les sons les plus forts." style="gap:3px">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:70px"> forts</label>&nbsp;'
+        +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events" style="gap:3px"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques</label>'
+        +'<button class="chip" id="ambiZoneBtn" title="N’entendre que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Calcul en direct à partir des sons convertis ; un mix stéréo seul ne change que l’équilibre gauche / droite.">Écouter la zone</button>';
+      row.after(ctl); ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
+      zoneBtn=ctl.querySelector('#ambiZoneBtn');
+      zoneBtn.onclick=()=>{ zoneBtn.blur(); if(!zoneOn&&!barSel.size){ alert('Sélectionne d’abord des barres dans GéoLists : leur zone sera écoutée.'); return; } if(!zoneOn&&!listenReady()){ alert('Il faut d’abord convertir avec des copies d’écoute (onglet Ambisonie, « Créer Ambisonie… »).'); return; } zoneOn=!zoneOn; zoneBtn.classList.toggle('on',zoneOn); zoneKey=''; audioSync(); };
+    } }
+  function syncCtl(){ if(ctl) ctl.style.display=guideOn?'flex':'none'; if(!guideOn&&zoneOn){ zoneOn=false; zoneBtn.classList.remove('on'); audioSync(); } }
+
   /* ---------- guide : énergie par direction ---------- */
-  const NAZ=48, NEL=10, BANDS=['200,70,40','60,170,95','60,120,200'];   /* teintes atténuées : lisibles sans éblouir */
-  let guideOn=showGuide(), over=null, ox=null;
+  const NAZ=48, NEL=10;
+  let over=null, ox=null;
   const sprites=BANDS.map(c=>{ const s=document.createElement('canvas'); s.width=s.height=128; const g=s.getContext('2d'), gr=g.createRadialGradient(64,64,0,64,64,64); gr.addColorStop(0,'rgba('+c+',1)'); gr.addColorStop(.5,'rgba('+c+',.35)'); gr.addColorStop(1,'rgba('+c+',0)'); g.fillStyle=gr; g.fillRect(0,0,128,128); return s; });
   const shown=new Float32Array(NAZ*NEL*3), now=new Float32Array(NAZ*NEL*3);
   let peak=3e-5;
 
-  /* chaque piste du guide est reliée à son réglage actuel : le guide suit les réglages avant même de reconvertir */
+  /* sons du guide (même ordre que la scène convertie) ; chacun suit son réglage actuel quand il existe */
   function trackList(){
-    if(guide.shared) return guide.tracks.map((g,i)=>({ v:g.v, t:Object.assign({ on:true, path:'shared'+i, mode:'stereo', gain:1 }, guide.shared.tracks[i]) }));   /* carte reçue : ses propres réglages */
-    const sc=[].concat((info&&info.scene&&info.scene.tracks)||[]), norm=p=>String(p).replace(/\\/g,'/').toLowerCase();
+    if(!guide) return [];
+    if(guide.shared) return guide.tracks.map((g,i)=>{ const t=Object.assign({ on:true, mode:'stereo', gain:1 }, guide.shared.tracks[i]); return { v:g.v, t, key:'shared'+i, file:t.name||'', label:base(t.name||('son '+(i+1))) }; });
+    const sc=[].concat((info&&info.scene&&info.scene.tracks)||[]);
     return guide.tracks.map((g,i)=>{
-      const f=sc[i]?norm(sc[i].file):'', t=S.tracks.find(t=>f&&(f===norm(t.path)||f.endsWith('/'+norm(t.path))));
-      return { v:g.v, t };
+      const file=sc[i]?String(sc[i].file):(g.file||''), f=norm(file);
+      let t=S&&S.tracks.find(t=>f&&(f===norm(t.path)||f.endsWith('/'+norm(t.path))));
+      if(!t&&sc[i]){ const s=sc[i]; t={ on:true, gain:s.gain||1, mode:s.path?'path':(s.az!=null?'fixed':'stereo'), az:s.az, el:s.el, width:s.width||0, traj:s.path }; }
+      const parent=file.split(/[\\/]/).slice(-2,-1)[0]||'';
+      return { v:g.v, t, key:f||('son'+i), file, label:(/^(stems|MUSIC|ECHO|BRUIT)/i.test(parent)&&!/^(tracks|audio|pistes)$/i.test(parent)?parent+' / ':'')+base(file||g.file||('son '+(i+1))) };
     });
   }
-  function guideNote(){
-    if(!guide) return 'Pas encore de guide : il est écrit avec « Convertir » ou « Guide seul ».';
-    if(guide.shared) return 'Carte publiée par '+esc(guide.shared.from)+' avec les phases. « Guide seul » la remplace par la tienne.';
-    const have=trackList().filter(x=>x.t).map(x=>x.t), miss=S.tracks.filter(t=>t.on&&!have.includes(t)).length;
-    return miss?miss+' son(s) coché(s) absent(s) du guide : relance « Guide seul ».':'Guide prêt ('+guide.tracks.length+' son(s)) ; il suit les réglages en direct. Lance la lecture.';
-  }
-  /* poids d'une rangée d'élévation : proportionnel à sa taille (cos de l'élévation), comme l'encodeur, pour ne pas entasser le son au sommet */
-  function rw(rings,k,h){ if(rings<2) return 1; let sum=0; for(let j=0;j<rings;j++) sum+=Math.cos(h*j/(rings-1)*D2R); return Math.cos(h*k/(rings-1)*D2R)/sum; }
+  function rw(rings,k,h){ if(rings<2) return 1; let sum=0; for(let j=0;j<rings;j++) sum+=Math.cos(h*j/(rings-1)*D2R); return Math.cos(h*k/(rings-1)*D2R)/sum; }   /* poids d'une rangée : sa taille, comme l'encodeur */
   function add(az,el,band,e){
     const a=((Math.round(az/(360/NAZ))%NAZ)+NAZ)%NAZ, r=Math.max(0,Math.min(NEL-1,Math.round(el/90*(NEL-1))));
     now[(r*NAZ+a)*3+band]+=e;
   }
-  function accumulate(time){
-    now.fill(0); const G=guide.shared||S;
+  function posAt(t,time){   /* direction d'un son placé à l'instant donné, ou null */
+    if(!t||(t.mode!=='fixed'&&t.mode!=='path')) return null;
+    let az=+t.az||0, el=+t.el||0;
+    if(t.mode==='path'&&t.traj&&t.traj.length){ const p=t.traj; let i=0; while(i<p.length-1&&p[i+1][0]<=time) i++; const A=p[i], B=p[Math.min(i+1,p.length-1)], u=B[0]>A[0]?Math.max(0,Math.min(1,(time-A[0])/(B[0]-A[0]))):0; az=A[1]+(B[1]-A[1])*u; el=A[2]+(B[2]-A[2])*u; }
+    return [az,el];
+  }
+  function accumulate(time,list){
+    now.fill(0); const G=guide.shared||S||DEF;
     const fr=Math.floor(time*guide.rate), P=25, w=new Float64Array(P);
-    for(const x of trackList()){
-      const t=x.t; if(!t||!t.on||(solo&&t.path!==solo)) continue; const o=fr*9; if(o<0||o+8>=x.v.length) continue;
+    for(const x of list){
+      const t=x.t; if(!t||muted.has(x.key)) continue; const o=fr*9; if(o<0||o+8>=x.v.length) continue;
       for(let b=0;b<3;b++){
         const lvl=x.v[o+b*3]; if(!lvl||!view.bands[b]) continue;
         if(view.attacks){   /* attaque : montée d'au moins 4 dB par rapport au creux des 150 ms d'avant, au premier instant de la montée */
           const rise=f=>{ const q=f*9+b*3; return x.v[q]-Math.min(x.v[q-9],x.v[q-18],x.v[q-27]); };
           if(fr<4||rise(fr)<7||rise(fr-1)>=7) continue;
         }
-        const d=x.v[o+b*3+1]/50, c=x.v[o+b*3+2]/100, T=Math.pow(10,(lvl*60/99-60)/10)*t.gain*t.gain;
-        if(t.mode==='stereo' && G.mode!=='front'){   /* tout autour : gain = mid + sin(a) × side, 24 directions */
+        const d=x.v[o+b*3+1]/50, c=x.v[o+b*3+2]/100, T=Math.pow(10,(lvl*60/99-60)/10)*(t.gain||1)*(t.gain||1);
+        const p=posAt(t,time);
+        if(p){ add(p[0]+(+G.front)+(t.width||0)/2, p[1], b, T*Math.max(0,1+2*c)/2); add(p[0]+(+G.front)-(t.width||0)/2, p[1], b, T*Math.max(0,1-2*c)/2); }
+        else if(G.mode!=='front'){   /* tout autour : gain = mid + sin(a) × side, 24 directions */
           const N=24, rings=+G.height>0?7:1; let sum=0; for(let i=0;i<N;i++){ const sa=Math.sin(2*Math.PI*i/N); w[i]=Math.max(0,(1-d)/2+(1+d)/2*sa*sa+2*c*sa); sum+=w[i]; }
           if(!sum) continue; for(let i=0;i<N;i++){ const az=360*i/N+(+G.front); for(let k=0;k<rings;k++) add(az, rings>1?G.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,G.height)); }
-        } else if(t.mode==='stereo'){   /* face au nord, comme l'encodeur : 25 azimuts × 7 hauteurs */
+        } else {   /* face au nord, comme l'encodeur : 25 azimuts × 7 hauteurs */
           let sum=0; for(let i=0;i<P;i++){ const a=-Math.PI/2+Math.PI*i/(P-1), ca=Math.cos(a), sa=Math.sin(a); w[i]=Math.max(0,(1-d)/2*ca*ca+(1+d)/2*sa*sa+2*c*ca*sa); sum+=w[i]; }
           if(!sum) continue; const rings=+G.height>0?7:1;
           for(let i=0;i<P;i++){ const az=(-90+180*i/(P-1))*G.spread+(+G.front); for(let k=0;k<rings;k++) add(az, rings>1?G.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,G.height)); }
-        } else {
-          let az=+t.az, el=+t.el;
-          if(t.mode==='path'&&t.traj&&t.traj.length){ const p=t.traj; let i=0; while(i<p.length-1&&p[i+1][0]<=time) i++; const A=p[i], B=p[Math.min(i+1,p.length-1)], u=B[0]>A[0]?Math.max(0,Math.min(1,(time-A[0])/(B[0]-A[0]))):0; az=A[1]+(B[1]-A[1])*u; el=A[2]+(B[2]-A[2])*u; }
-          add(az+(+G.front)+t.width/2, el, b, T*Math.max(0,1+2*c)/2); add(az+(+G.front)-t.width/2, el, b, T*Math.max(0,1-2*c)/2);
         }
       }
     }
   }
-  /* met à jour l'intensité affichée (0..1) de chaque direction ; échelle relative aux dernières secondes (le quasi-silence reste invisible) */
-  function update(){
-    accumulate(player.currentTime);
+  function update(list){
+    accumulate(player.currentTime,list);
     let mx=0; for(let i=0;i<now.length;i++) if(now[i]>mx) mx=now[i];
-    peak=Math.max(mx,peak*0.995,3e-5);
-    const range=36-0.26*view.focus, decay=view.attacks?0.92:0.84;   /* « sons forts » : moins de dB affichés sous le plus fort */
+    peak=Math.max(mx,peak*0.995,3e-5);   /* échelle relative aux dernières secondes (le quasi-silence reste invisible) */
+    const range=36-0.26*view.focus, decay=view.attacks?0.92:0.84;
     for(let i=0;i<now.length;i++){ const e=now[i], v=e>0?Math.max(0,Math.min(1,1+10*Math.log10(e/peak)/range)):0; shown[i]=Math.max(v,shown[i]*decay); }
   }
-  /* dessine les directions avec la projection donnée (az, el) -> [x, y] ; renvoie le centre du son */
-  function blobs(g,project,size){
-    let sx=0, sy=0, tot=0;   /* couleurs posées les unes sur les autres (pas additionnées) : jamais plus clair que la couleur de la bande, rien d'éblouissant */
-    for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++){
-      const [x,y]=project(a*360/NAZ, r/(NEL-1)*90);
-      for(let b=0;b<3;b++){ const i=(r*NAZ+a)*3+b, e=now[i]; if(e>0){ sx+=e*x; sy+=e*y; tot+=e; }
-        if(shown[i]<0.04) continue; const sz=size*(0.4+0.6*shown[i]); g.globalAlpha=0.35*shown[i]*shown[i]; g.drawImage(sprites[b],x-sz/2,y-sz/2,sz,sz); }
-    }
-    g.globalAlpha=1; g.globalCompositeOperation='source-over';
-    return tot>1e-6?[sx/tot,sy/tot]:null;
-  }
-  function ring(g,c,r){ if(!c) return; g.beginPath(); g.arc(c[0],c[1],r,0,2*Math.PI); g.strokeStyle='#fff'; g.lineWidth=2; g.stroke(); }
 
-  /* ---------- vue de dessus, par-dessus la vue 2D ---------- */
+  /* ---------- carte sur la vue 2D ---------- */
   /* direction -> point de la vue 2D, d'après la vraie géométrie (modèle de la vue 3D), vue depuis des oreilles à 1 m du sol
      (moyenne d'un public debout, assis ou allongé). Table élévation -> rayon à l'écran, tirée des sommets du dôme. */
   const EAR=1.0; let elMap=null;
@@ -296,40 +325,129 @@
   function topPos(az,el){ const rad=elRadius(el); return [CENTER.x-Math.sin(az*D2R)*rad, CENTER.y-Math.cos(az*D2R)*rad]; }
   function topVisible(){
     const b2=document.getElementById('b2d'), gv=document.getElementById('geoViewBtn');
-    return guideOn && dome && dome.offsetParent && getComputedStyle(dome).visibility!=='hidden' && getComputedStyle(dome).display!=='none' && !(gv&&gv.classList.contains('on')) && (!b2||b2.classList.contains('on'));
+    return guideOn && !document.body.classList.contains('cineOn') && dome && dome.offsetParent && getComputedStyle(dome).visibility!=='hidden' && getComputedStyle(dome).display!=='none' && !(gv&&gv.classList.contains('on')) && (!b2||b2.classList.contains('on'));
   }
-  function drawTop(){
+  function label(g,txt,x,y,size,align){ g.font='700 '+size+'px sans-serif'; g.textAlign=align||'center'; g.lineWidth=4; g.strokeStyle='#000'; g.strokeText(txt,x,y); g.fillStyle='#e8e8f0'; g.fillText(txt,x,y); }
+  function drawTop(list){
     if(!over){ over=document.createElement('canvas'); over.id='ambiCv'; over.width=874; over.height=836; wrap.appendChild(over); ox=over.getContext('2d'); }
     over.style.display='block'; over.style.left=dome.offsetLeft+'px'; over.style.top=dome.offsetTop+'px'; over.style.width=dome.offsetWidth+'px'; over.style.height=dome.offsetHeight+'px';
-    ox.clearRect(0,0,over.width,over.height);
-    ring(ox,blobs(ox,topPos,100),13);
-    ox.textAlign='center'; ox.font='700 18px sans-serif'; ox.fillStyle='#000c'; ox.fillRect(CENTER.x-48,8,96,26); ox.fillStyle='#fff'; ox.fillText('▲ NORD',CENTER.x,27);
-    ox.font='600 13px sans-serif'; ox.fillStyle='#aab0c4'; ox.fillText('O',18,CENTER.y+4); ox.fillText('E',over.width-18,CENTER.y+4);
+    const g=ox; g.clearRect(0,0,over.width,over.height);
+    if(guide){
+      for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++){
+        const [x,y]=topPos(a*360/NAZ, r/(NEL-1)*90);
+        for(let b=0;b<3;b++){ const i=(r*NAZ+a)*3+b; if(shown[i]<0.04) continue; const sz=100*(0.4+0.6*shown[i]); g.globalAlpha=0.35*shown[i]*shown[i]; g.drawImage(sprites[b],x-sz/2,y-sz/2,sz,sz); }
+      }
+      g.globalAlpha=1;
+      const G=guide.shared||S||DEF;   /* croix des sons placés (cochés) */
+      for(const x of list){ if(muted.has(x.key)) continue; const p=posAt(x.t,player.currentTime); if(!p) continue;
+        const [cx,cy]=topPos(p[0]+(+G.front),p[1]); g.strokeStyle='#000'; g.lineWidth=6; g.beginPath(); g.moveTo(cx-12,cy); g.lineTo(cx+12,cy); g.moveTo(cx,cy-12); g.lineTo(cx,cy+12); g.stroke();
+        g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); label(g,x.label,cx+16,cy-10,13,'left'); }
+    }
+    label(g,'NORD ▲',CENTER.x+70,30,18,'left');   /* à droite du sommet : la barre des vues recouvre le haut gauche */ label(g,'SUD',CENTER.x,over.height-10,15); label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
+    label(g,'TOP',CENTER.x,CENTER.y+5,12);
   }
 
-  /* ---------- vues de face et de côté (coupe du dôme : sphère de rayon D3.R, hauteur D3.H) ---------- */
-  function drawElevation(cv,axis,left,right){
-    const g=cv.getContext('2d'), W2=cv.width, H2=cv.height, R=D3.R, h0=D3.H-D3.R, ez=EAR-h0;
-    const s=Math.min((W2-30)/(2*R),(H2-30)/D3.H), cx=W2/2, floor=H2-14;
-    /* point du dôme atteint depuis les oreilles dans la direction (az, el) */
-    const project=(az,el)=>{ const n=Math.cos(el*D2R)*Math.cos(az*D2R), w=Math.cos(el*D2R)*Math.sin(az*D2R), u=Math.sin(el*D2R), t=-ez*u+Math.sqrt(ez*ez*u*u-ez*ez+R*R);
-      return [axis==='face'?cx-w*t*s:cx+n*t*s, floor-(EAR+u*t)*s]; };
-    g.clearRect(0,0,W2,H2);
-    const a0=Math.asin(h0/R); g.strokeStyle='#5a5a78'; g.lineWidth=1.5; g.beginPath(); g.arc(cx,floor-h0*s,R*s,Math.PI-a0,2*Math.PI+a0); g.stroke(); g.beginPath(); g.moveTo(8,floor); g.lineTo(W2-8,floor); g.stroke();
-    g.fillStyle='#aab0c4'; g.beginPath(); g.arc(cx,floor-EAR*s,3,0,2*Math.PI); g.fill();
-    ring(g,blobs(g,project,34),7);
-    g.fillStyle='#aab0c4'; g.font='600 12px sans-serif'; g.textAlign='left'; g.fillText(left,8,floor-4); g.textAlign='right'; g.fillText(right,W2-8,floor-4);
+  /* ---------- nuage de points dans la vue 3D (appelé par draw3D via window.AMBI_3D) ---------- */
+  let P3=null, sph=null, lab3=null, l3=null, frameT=0;
+  function sphere(){   /* sphère qui passe au mieux par les sommets du dôme (unités de la vue 3D) */
+    if(sph) return sph; const V3=dome3D().V3, f=c=>{ const d=V3.map(v=>Math.hypot(v[0],v[1]-c,v[2])), m=d.reduce((a,x)=>a+x,0)/d.length; return [d.reduce((a,x)=>a+(x-m)*(x-m),0),m]; };
+    let lo=-2, hi=2; for(let q=0;q<60;q++){ const m1=lo+(hi-lo)/3, m2=hi-(hi-lo)/3; if(f(m1)[0]<f(m2)[0]) hi=m2; else lo=m1; } const c=(lo+hi)/2;
+    return sph={ c, r:f(c)[1], earY:-(D3.H-D3.R)/D3.R+EAR/D3.R };
   }
+  function dirVec(az,el){ const a=az*D2R, e=el*D2R; return [-Math.cos(e)*Math.sin(a), Math.sin(e), -Math.cos(e)*Math.cos(a)]; }
+  function shellPoint(az,el,k){   /* point du dôme vu depuis les oreilles dans cette direction, rentré vers les oreilles (k < 1) */
+    const S0=sphere(), d=dirVec(az,el), oy=S0.earY-S0.c, b=d[1]*oy, t=-b+Math.sqrt(Math.max(0,b*b-(oy*oy-S0.r*S0.r)));
+    return [d[0]*t*k, S0.earY+d[1]*t*k, d[2]*t*k];
+  }
+  function init3(gl){
+    const sh=(t,src)=>{ const x=gl.createShader(t); gl.shaderSource(x,src); gl.compileShader(x); return x; };
+    const pg=gl.createProgram(); gl.attachShader(pg,sh(gl.VERTEX_SHADER,'attribute vec3 p; attribute vec3 c; attribute float s; uniform mat4 M; varying vec3 vc; void main(){ gl_Position=M*vec4(p,1.); vc=c; gl_PointSize=s; }'));
+    gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,'precision mediump float; varying vec3 vc; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(vc*smoothstep(1.,.2,d),1.); }')); gl.linkProgram(pg);
+    const n=NAZ*NEL*3+16, pos=new Float32Array(n*3);
+    for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++) for(let b=0;b<3;b++){ const q=shellPoint(a*360/NAZ, r/(NEL-1)*90, 0.95-0.015*b), i=((r*NAZ+a)*3+b)*3; pos[i]=q[0]; pos[i+1]=q[1]; pos[i+2]=q[2]; }
+    const mk=()=>gl.createBuffer();
+    P3={ gl, pg, n, base:pos.slice(), pos, col:new Float32Array(n*3), siz:new Float32Array(n), bp:mk(), bc:mk(), bs:mk() };
+  }
+  function proj(M,q,W,H){ const x=M[0]*q[0]+M[4]*q[1]+M[8]*q[2]+M[12], y=M[1]*q[0]+M[5]*q[1]+M[9]*q[2]+M[13], w=M[3]*q[0]+M[7]*q[1]+M[11]*q[2]+M[15]; if(w<=0.01) return null; return [(x/w+1)/2*W,(1-y/w)/2*H]; }
+  window.AMBI_3D=function(gl,M){
+    const c3=document.getElementById('dome3d');
+    if(!guideOn||!guide||document.body.classList.contains('cineOn')){ if(lab3) lab3.style.display='none'; return; }
+    if(!P3||P3.gl!==gl) init3(gl);
+    const list=trackList(); if(performance.now()-frameT>30){ update(list); frameT=performance.now(); }
+    const dpr=Math.min(2,window.devicePixelRatio||1), G=guide.shared||S||DEF, cols=BANDS.map(c=>c.split(',').map(x=>x/255)); let n=NAZ*NEL*3;
+    P3.pos.set(P3.base);
+    for(let i=0;i<n;i++){ const v=shown[i], c=cols[i%3], k=v<0.04?0:0.55*v*v; P3.col[3*i]=c[0]*k; P3.col[3*i+1]=c[1]*k; P3.col[3*i+2]=c[2]*k; P3.siz[i]=(3+13*v)*dpr; }
+    const crosses=[];   /* sons placés : gros point blanc + nom */
+    for(const x of list){ if(muted.has(x.key)||n>=P3.n) continue; const p=posAt(x.t,player.currentTime); if(!p) continue; const q=shellPoint(p[0]+(+G.front),p[1],0.93);
+      P3.pos.set(q,3*n); P3.col.set([.9,.9,.9],3*n); P3.siz[n]=16*dpr; crosses.push([q,x.label]); n++; }
+    gl.useProgram(P3.pg); gl.uniformMatrix4fv(gl.getUniformLocation(P3.pg,'M'),false,M);
+    const bind=(nm,bf,arr,sz)=>{ const a=gl.getAttribLocation(P3.pg,nm); gl.bindBuffer(gl.ARRAY_BUFFER,bf); gl.bufferData(gl.ARRAY_BUFFER,arr,gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,sz,gl.FLOAT,false,0,0); return a; };
+    const a1=bind('p',P3.bp,P3.pos,3), a2=bind('c',P3.bc,P3.col,3), a3=bind('s',P3.bs,P3.siz,1); gl.drawArrays(gl.POINTS,0,n); [a1,a2,a3].forEach(a=>gl.disableVertexAttribArray(a));
+    /* étiquettes : points cardinaux à l'horizon, sommet, noms des sons placés */
+    if(!lab3){ lab3=document.createElement('canvas'); lab3.style.cssText='position:absolute;pointer-events:none;z-index:2;background:transparent'; c3.parentElement.appendChild(lab3); l3=lab3.getContext('2d'); }
+    const W=c3.clientWidth, H=c3.clientHeight; if(lab3.width!==W||lab3.height!==H){ lab3.width=W; lab3.height=H; }
+    Object.assign(lab3.style,{ display:'block', left:c3.offsetLeft+'px', top:c3.offsetTop+'px', width:W+'px', height:H+'px' }); l3.clearRect(0,0,W,H);
+    for(const [t,az,el,sz] of [['NORD',0,0,15],['SUD',180,0,13],['OUEST',90,0,13],['EST',-90,0,13],['TOP',0,90,12]]){ const s2=proj(M,shellPoint(az+(+G.front),el,0.9),W,H); if(s2) label(l3,t,s2[0],s2[1],sz); }
+    for(const [q,name] of crosses){ const s2=proj(M,q,W,H); if(s2) label(l3,name,s2[0]+12,s2[1]-8,12,'left'); }
+  };
+  setInterval(()=>{ const c3=document.getElementById('dome3d'); if(lab3&&(!c3||c3.style.display==='none'||!guideOn)) lab3.style.display='none'; },300);
+
+  /* ---------- écoute son par son (onglet ouvert ou « Écouter la zone ») : chaque copie d'écoute passe par un gain gauche / droite ---------- */
+  const players=new Map(); let audioOn=false, mixMuted=false, actx=null, master=null, zoneKey='', zoneDirs=[];
+  function listenReady(){ const L=info&&info.listen; return !!(guide&&!guide.shared&&L&&L.length&&L.length===guide.tracks.length&&L.every(x=>x.ok)); }
+  function stopPlayers(){ players.forEach(p=>{ p.el.pause(); p.el.removeAttribute('src'); p.el.load(); }); players.clear(); if(audioOn){ audioOn=false; player.muted=mixMuted; } }
+  ['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{ if(actx&&actx.state==='suspended') actx.resume(); },true));
+  function makePlayer(url){
+    if(!actx){ actx=new (window.AudioContext||window.webkitAudioContext)(); master=actx.createGain(); master.connect(actx.destination); }
+    const el=new Audio(mixPath(url)); el.preload='auto';
+    const src=actx.createMediaElementSource(el), sp=actx.createChannelSplitter(2), mg=actx.createChannelMerger(2), gL=actx.createGain(), gR=actx.createGain();
+    src.connect(sp); sp.connect(gL,0); sp.connect(gR,1); gL.connect(mg,0,0); gR.connect(mg,0,1); mg.connect(master);
+    return { el, gL, gR };
+  }
+  /* zone écoutée = directions (vues des oreilles) des barres sélectionnées dans GéoLists */
+  function zoneUpdate(){
+    const key=[...barSel].sort().join(','); if(key===zoneKey) return; zoneKey=key; const V3=dome3D().V3, S0=sphere();
+    zoneDirs=[...barSel].map(id=>{ const b=bars[id], A=V3[b.a], B=V3[b.b], m=[(A[0]+B[0])/2,(A[1]+B[1])/2-S0.earY,(A[2]+B[2])/2], l=Math.hypot(m[0],m[1],m[2])||1; return [m[0]/l,m[1]/l,m[2]/l]; });
+  }
+  function inZone(az,el){ const d=dirVec(az,el); let g=0; for(const z of zoneDirs){ const c=(1+d[0]*z[0]+d[1]*z[1]+d[2]*z[2])/2; g=Math.max(g,Math.pow(c,8)); } return g; }   /* lobe large comme l'ordre 2 (≈ ±50°) */
+  function zoneGains(t,time){   /* part de la gauche et de la droite d'un son qui vient de la zone */
+    const G=S||DEF, p=posAt(t,time); if(p) return [inZone(p[0]+(+G.front)+(t.width||0)/2,p[1]), inZone(p[0]+(+G.front)-(t.width||0)/2,p[1])];
+    let nL=0,nR=0,dL=0,dR=0; const rings=+G.height>0?7:1;
+    const acc=(az,wl,wr)=>{ for(let k=0;k<rings;k++){ const el=rings>1?G.height*k/(rings-1):0, r=rw(rings,k,G.height), g=inZone(az,el); nL+=wl*r*g; dL+=wl*r; nR+=wr*r*g; dR+=wr*r; } };
+    if(G.mode!=='front') for(let i=0;i<24;i++){ const a=2*Math.PI*i/24, s1=Math.sin(a); acc(360*i/24+(+G.front),((1+s1)/2)**2,((1-s1)/2)**2); }
+    else for(let i=0;i<25;i++){ const a=-Math.PI/2+Math.PI*i/24, c=Math.cos(a), s1=Math.sin(a); acc((-90+180*i/24)*G.spread+(+G.front),((c+s1)/2)**2,((c-s1)/2)**2); }
+    return [dL?nL/dL:0, dR?nR/dR:0];
+  }
+  function audioSync(){
+    const want=(isOpen()||zoneOn)&&listenReady();
+    if(want!==audioOn){ audioOn=want; if(want){ mixMuted=player.muted; player.muted=true; } else { player.muted=mixMuted; players.forEach(p=>p.el.pause()); } }
+    if(!want) return;
+    const list=trackList(), now2=player.currentTime; if(zoneOn) zoneUpdate();
+    info.listen.forEach((L,i)=>{
+      let p=players.get(L.url); if(!p){ p=makePlayer(L.url); players.set(L.url,p); }
+      const x=list[i], off=!x||muted.has(x.key); let gl=1, gr=1;
+      if(zoneOn&&x){ const z=zoneGains(x.t,now2); gl=Math.sqrt(z[0]); gr=Math.sqrt(z[1]); }
+      p.gL.gain.setTargetAtTime(off?0:gl,actx.currentTime,0.05); p.gR.gain.setTargetAtTime(off?0:gr,actx.currentTime,0.05);
+      const el=p.el; if(el.playbackRate!==player.playbackRate) el.playbackRate=player.playbackRate;
+      if(el.readyState<1) return;
+      const dt=Math.abs(el.currentTime-now2);
+      if(player.paused){ if(!el.paused) el.pause(); if(dt>0.04) el.currentTime=now2; }
+      else { if(actx.state==='suspended') actx.resume(); if(dt>0.12) el.currentTime=now2; if(el.paused) el.play().catch(()=>{}); }
+    });
+    master.gain.value=mixMuted?0:player.volume;
+  }
+  setInterval(audioSync,120);
+  window.ambiState=()=>({ audioOn, zoneOn, ctx:actx&&actx.state, players:[...players.values()].map(p=>({ t:+p.el.currentTime.toFixed(2), paused:p.el.paused, ready:p.el.readyState, gL:+p.gL.gain.value.toFixed(2), gR:+p.gR.gain.value.toFixed(2) })) });   /* contrôle depuis la console */
+  ['play','pause','seeked','ratechange','volumechange'].forEach(ev=>player.addEventListener(ev,audioSync));
 
   function frame(){
     requestAnimationFrame(frame);
-    const top=guide&&S&&topVisible(), face=guide&&S&&isOpen()&&document.getElementById('amFace');
-    if(!top&&over) over.style.display='none';
-    if(!top&&!face) return;
-    update();
-    if(top) drawTop();
-    if(face&&face.offsetParent){ drawElevation(face,'face','Ouest','Est'); drawElevation(document.getElementById('amSide'),'side','Sud','Nord'); }
+    const top=topVisible();
+    if(!top){ if(over) over.style.display='none'; return; }
+    const list=trackList(); if(guide){ update(list); frameT=performance.now(); }
+    drawTop(list);
   }
   requestAnimationFrame(frame);
+  syncCtl();
   if(guideOn) refresh();
 })();

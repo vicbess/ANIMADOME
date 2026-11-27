@@ -50,6 +50,16 @@ function To-Full($p) {
   if ([IO.Path]::IsPathRooted($w)) { return $w }
   return Join-Path $mixDir $w
 }
+# copie d'écoute légère (MP3) d'un son converti : l'onglet Ambisonie lit chaque son à part pour pouvoir le couper
+function Listen-Rel($file) {
+  $full = [IO.Path]::GetFullPath([string]$file)
+  $n = (Split-Path -Leaf (Split-Path -Parent $full)) + '_' + [IO.Path]::GetFileNameWithoutExtension($full)
+  return 'ambisonie/ecoute/' + ($n -replace '[^\p{L}\p{Nd}_-]', '_') + '.mp3'
+}
+function Listen-List($scene) {
+  return @(foreach ($t in @($scene.tracks)) { $r = Listen-Rel $t.file; @{ file = [string]$t.file; url = $r; ok = (Test-Path -LiteralPath (To-Full $r)) } })
+}
+
 function Source-Info($p, $group) {
   $full = To-Full $p; $ok = Test-Path -LiteralPath $full
   $label = [IO.Path]::GetFileNameWithoutExtension($full)
@@ -173,7 +183,8 @@ if ($Do -eq 'list') {
   if (Test-Path -LiteralPath $ambi) { Get-ChildItem -LiteralPath $ambi -File | Where-Object { ($_.Extension -eq '.wv' -or $_.Extension -eq '.wav') -and $_.Name -notmatch '\.part\.' } | ForEach-Object { $outputs += @{ name = $_.Name; mb = [Math]::Round($_.Length / 1MB); date = $_.LastWriteTime.ToString('dd/MM HH:mm') } } }
   $guide = Join-Path $ambi 'ambi-guide.js'
   $stamp = 0; if (Test-Path -LiteralPath $guide) { $stamp = (Get-Item -LiteralPath $guide).LastWriteTimeUtc.Ticks }
-  Out-Json @{ dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
+  $listen = @(); if ($scene) { $listen = @(Listen-List $scene) }
+  Out-Json @{ listen = $listen; dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
   exit 0
 }
 
@@ -234,6 +245,16 @@ if ($Do -eq 'run') {
         if (-not $job.guideOnly) { Move-Item -LiteralPath $part -Destination (Join-Path $ambi ($job.name + '.' + $job.format)) -Force }
         Move-Item -LiteralPath $guideTmp -Destination (Join-Path $ambi 'ambi-guide.js') -Force
         Move-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Destination (Join-Path $ambi 'scene.json') -Force
+        $sc = Read-Text (Join-Path $ambi 'scene.json') | ConvertFrom-Json
+        $ts = @($sc.tracks); $k = 0
+        foreach ($t in $ts) {
+          $k++; $dst = To-Full (Listen-Rel $t.file)
+          if ((Test-Path -LiteralPath $dst) -and ((Get-Item -LiteralPath $dst).LastWriteTimeUtc -gt (Get-Item -LiteralPath $t.file).LastWriteTimeUtc)) { continue }
+          Log ("ETAPE copie d'écoute $k/$($ts.Count)"); Log ('PROGRESS ' + (($k - 1) / $ts.Count).ToString([Globalization.CultureInfo]::InvariantCulture))
+          New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
+          & $ff -hide_banner -nostdin -loglevel error -y -i $t.file -vn -c:a libmp3lame -b:a 128k ($dst + '.part.mp3') 2>&1 | ForEach-Object { Log-Line "$_" }
+          if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath ($dst + '.part.mp3') -Destination $dst -Force } else { Remove-Item -LiteralPath ($dst + '.part.mp3') -Force -ErrorAction SilentlyContinue }
+        }
         Log 'ETAPE terminé'
       } else { Remove-Item -LiteralPath $part, $guideTmp -Force -ErrorAction SilentlyContinue }
     }
