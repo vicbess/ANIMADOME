@@ -22,7 +22,7 @@ L'outil tourne dans le navigateur (HTML + JavaScript, rien à installer côté p
    ```
    Il vérifie Git et ta clé GitHub, **récupère les mix** dans `dome-preview/mixes`, règle l'identité utilisée pour tes publications et te dit où placer l'audio.
 4. **Ajouter l'audio** du mix avec le bouton **Select Audio files** (sous le sélecteur de mix) : **A** = le fichier à lire (obligatoire, copié à la bonne place dans le dossier du mix), **B** = des pistes séparées de bonne qualité à analyser (facultatif, même durée que A). Les fichiers audio ne sont jamais sur GitHub : les collaborateurs se les échangent directement. Tu peux aussi les déposer à la main à l'endroit indiqué par `setup.ps1`.
-5. Lancer `RUN_ANIMADOME.bat` (à la racine du projet : démarre le serveur dans une fenêtre réduite puis ouvre la page ; l'icône `dome-preview/assets/animadome.ico` sert pour un raccourci sur le bureau) ou `dome-preview/lancer-apercu.bat` (ou `powershell -ExecutionPolicy Bypass -File dome-preview/serve.ps1`) puis ouvrir <http://localhost:8765/show.html>. Garder la fenêtre du serveur ouverte.
+5. Lancer `RUN_ANIMADOME.bat` (à la racine du projet : démarre le serveur dans une fenêtre réduite puis ouvre la page ; l'icône `dome-preview/assets/animadome-b.ico` sert pour un raccourci sur le bureau) ou `dome-preview/lancer-apercu.bat` (ou `powershell -ExecutionPolicy Bypass -File dome-preview/serve.ps1`) puis ouvrir <http://localhost:8765/show.html>. Garder la fenêtre du serveur ouverte.
 
 ### Accès en écriture (pour publier)
 Lire et utiliser l'outil ne demande aucun compte. **Publier** (une version de l'outil ou des phases d'un mix) demande :
@@ -51,14 +51,27 @@ Les versions de l'outil sont des **étiquettes Git** (`v1.1.0`…) de la branche
 
 - **publish tool version** : demande un numéro de version et les nouveautés, enregistre les modifications de l'outil, puis envoie la branche et l'étiquette sur GitHub. Refuse si la version existe déjà.
 - **update tool version** : liste les versions publiées (date et notes) et installe celle que tu choisis, **sans toucher à tes mix**. Refuse s'il reste des modifications locales non publiées. Il faut ensuite relancer le serveur et recharger la page.
+- **update full mix phases** (même menu **UPDATE ▾**) : met à jour d'un seul coup toutes les phases du mix qui diffèrent de la publication d'un collaborateur, après confirmation ; une seule sauvegarde, annulable. **update tool version** est aussi dans ce menu.
 
 Seul le dépôt officiel de l'outil est utilisé ; il faut un accès en écriture pour publier.
 
+## Télécharger de l'audio et créer un mix
+
+- Onglet **DL YOUTUBE** (panneau de droite) : colle une adresse (playlist : toute la playlist ; vidéo : cette vidéo seule), **vérifie la qualité** disponible, puis **télécharge** la meilleure piste audio, sans ré-encodage par défaut (WAV, FLAC ou MP3 320 en option), dans un dossier à son nom sur le bureau. Nécessite yt-dlp (la page propose de l'installer). Ne télécharge que des contenus que tu as le droit d'utiliser.
+- **Select Audio files** > **Créer un nouveau mix** : donne un nom, choisis l'audio ; le dossier `mixes/<nom>/` est créé comme les autres et la page s'ouvre dessus.
+
+## Connecter une IA au prompteur
+
+Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan pour chaque prompt envoyé après la connexion ; la progression et la réponse s'affichent au-dessus du prompteur. Il faut Claude Code installé et connecté une fois (`claude auth login`). Il peut lire et modifier les fichiers du projet, mais ne lance aucune commande et ne modifie pas les scripts ; le serveur reconstruit la page ensuite.
+
 ## Travailler à plusieurs sur un mix
 
+
+La **carte visuelle d'ambisonie** (d'où vient le son) voyage avec les phases : « publish phases » l'envoie si tu l'as calculée, la mise à jour de phases récupère celle du collaborateur sans écraser la tienne. Les fichiers audio ambisoniques ne sont jamais publiés.
 Chaque mix est un projet qui dépend d'un audio. Le travail se partage **phase par phase** :
 
 - **publish phases** (en haut à gauche, à côté du choix du mix, ou dans le menu d'une phase) publie **toutes les phases** du mix d'un coup, dans `publish/<ton nom d'utilisateur>_phases.json`. Le nom est **toujours en préfixe** : deux personnes qui publient en même temps n'écrasent rien. Chaque phase contient son texte, ses réglages, ses events (copies comprises) et son timing, avec un numéro de version qui n'augmente que si son contenu change.
+- **Ctrl+Z** annule et **Ctrl+Y** rétablit les modifications d'events (déplacés, étirés, ajoutés, dupliqués ou supprimés) et de courbes d'animation, jusqu'à 30 pas.
 - Quand un **autre utilisateur** a publié une version qui diffère de la tienne, la **barre colorée** de la phase devient **jaune striée de rouge** (numéro en jaune). Le test se fait sur GitHub toutes les 3 minutes, sans rien écrire chez toi.
 - **Clic sur la barre colorée d'une phase, ou sur « PHASE X » / son titre** : menu avec
   - **updater phase X** : liste les versions disponibles (utilisateur, version, date, nombre d'events) et remplace le texte, les réglages et les events de cette phase par la version choisie. Une sauvegarde est faite et un bouton **Annuler** restaure l'état précédent ;
@@ -126,3 +139,5 @@ PyTorch avec CUDA est conseillé (sur une GTX 1080, un mix de 50 minutes prend e
 Code sous licence [MIT](LICENSE). Les mix, leur audio et leurs droits appartiennent à leurs auteurs ; l'audio n'est jamais publié dans ces dépôts.
 
 Outils tiers utilisés (installés séparément, jamais redistribués ici) : Demucs (MIT), drumsep / mdxnet-infer, beat_this (MIT), PyTorch (BSD), librosa (ISC), numpy et scipy (BSD), ffmpeg (LGPL/GPL, installé via winget). Le skill `.claude/skills/motion-design` (MIT, LottieFiles) est inclus avec sa licence.
+
+L'encodeur ambisonique (`Ambisonie/ambisonic/`, stéréo vers ambisonie ACN/SN3D) reprend le code de **Benoît Maillet** ([BimBim134/ambisonic](https://github.com/BimBim134/ambisonic)), utilisé avec son accord.

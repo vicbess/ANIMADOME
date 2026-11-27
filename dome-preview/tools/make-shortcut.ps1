@@ -3,7 +3,7 @@
 param([switch]$Desktop)
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $bat = Join-Path $root 'RUN_ANIMADOME.bat'
-$ico = Join-Path $root 'dome-preview\assets\animadome.ico'
+$ico = Join-Path $root 'dome-preview\assets\animadome-b.ico'
 $sh = New-Object -ComObject WScript.Shell
 $targets = @((Join-Path $root 'RUN_ANIMADOME.lnk'))
 if ($Desktop) { $targets += (Join-Path ([Environment]::GetFolderPath('Desktop')) 'ANIMADOME.lnk') }

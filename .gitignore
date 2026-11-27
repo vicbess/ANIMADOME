@@ -25,3 +25,14 @@ dome-preview/release-notes-next.md
 
 # raccourci local (chemins de la machine) : cree par dome-preview/tools/make-shortcut.ps1
 *.lnk
+
+# outils et téléchargements locaux (yt-dlp n'est jamais publié avec l'outil) ; icônes de dossier Windows
+yt-dlp*.exe
+*.opus
+*.webm
+*.aac
+desktop.ini
+.claude/*.ico
+
+# notes personnelles du projet ambisonie (le reste d'Ambisonie/ est publié avec l'outil)
+Ambisonie/PROJET AMBISONIE.txt

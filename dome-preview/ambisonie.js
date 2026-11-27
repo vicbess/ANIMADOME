@@ -61,7 +61,10 @@
     +'#ambiWin button{font-size:12px;padding:4px 10px} #ambiWin input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
     +'#ambiWin select{font-size:12px;padding:2px 4px} .am-t{border-top:1px solid var(--line);padding:6px 0} .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} .am-n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
     +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} #ambiWin pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
-    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2} .am-view{width:100%;max-width:440px;display:block;background:#07070b;border:1px solid var(--line);border-radius:6px;margin:4px 0}';
+    +'#ambiViews{display:none;font-size:12px;color:var(--fg);flex:none;width:clamp(230px,21vw,430px);min-height:0;max-height:max(var(--domeH0),var(--domeH));overflow-y:auto;overflow-x:hidden;background:#000;border-radius:0 8px 8px 0;margin-left:-16px;padding:12px 12px 8px;box-sizing:border-box;flex-direction:column} .am-lab{font:700 13px system-ui;letter-spacing:1px;margin-top:10px} .am-foot{margin-top:auto;padding-top:10px;line-height:1.45} #amTop{display:none;position:absolute;left:0;right:0;bottom:8px;text-align:center;font:700 13px system-ui;letter-spacing:1px;line-height:1.2;color:#fff;pointer-events:none;z-index:3} #ambiViews .am-view{max-width:none} #ambiViews input[type=range]{accent-color:#ff9f45}'
+    +'body.ambiView:not(.cineOn) #ambiViews{display:flex} body.ambiView:not(.cineOn) #amTop{display:block} body.ambiView:not(.cineOn) #dome{height:auto!important;min-height:0!important;width:min(calc(var(--domeH) * 874 / 836),44vw)!important} body.ambiView:not(.cineOn) .domewrap{background:#000;border-radius:8px 0 0 8px} body.ambiView:not(.cineOn) #dome{border-radius:8px 0 0 8px}'
+    +'body.ambiView:not(.cineOn) #pickTip,body.ambiView:not(.cineOn) #gtClear{display:none!important} @media (max-width:820px){#ambiViews{width:100%;height:auto}}'
+    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2} .am-view{width:100%;display:block;flex:none;background:#000;border:0;margin:2px 0}';
   document.head.appendChild(css);
 
   const warn=(tool,txt)=>' <span class="toolWarn" data-tool="'+tool+'" title="'+txt+'" style="margin:0 0 0 4px"></span>';
@@ -73,7 +76,7 @@
     +'On fabrique <b>un fichier ambisonique</b> : il dit d’où vient chaque son dans le dôme. ANIMADÔME ne le joue pas (tu entends toujours l’audio du mix) ; il servira aux enceintes du dôme.'
     +'<ol style="padding-left:18px;margin:4px 0"><li><b>Les sons</b> : coche ceux à mettre dans le fichier, ajoute les tiens.</li>'
     +'<li><b>Place-les</b> : « répartie » étale le son tout autour (musique, ambiances) ; « position fixe » le pose à un endroit (bruitages).</li>'
-    +'<li><b>Convertis</b>, puis regarde le guide pendant la lecture.</li></ol>'
+    +'<li><b>Convertis</b>, puis regarde, à gauche, d’où vient le son pendant la lecture.</li></ol>'
     +'La somme des sons cochés doit redonner le mix : ne coche pas à la fois le mix complet et ses pistes. <b>Nord = haut de la vue 2D.</b></div>';
   const credit='<div class="am-m" style="margin-top:8px">Encodeur stéréo → ambisonie : Benoît Maillet (<a href="https://github.com/BimBim134/ambisonic" target="_blank" rel="noopener" style="color:inherit">BimBim134/ambisonic</a>).</div>';
 
@@ -81,12 +84,11 @@
     const m={}; [].concat(info.sources||[]).forEach(s=>{ m[s.path]=s; });
     const kind={ mix:'audio du mix', pistes:'piste', stems:'stem', 'ajoutés':'ajouté' };
     let h='<div class="am-t"><div class="am-h">1 · Les sons et leur place</div>';
-    if(guide) h+='<div class="am-r"><label title="Le guide montre tous les sons cochés"><input type="radio" name="amsolo" data-a="solo" data-p="" '+(solo?'':'checked')+'> voir tous les sons sur le guide</label></div>';
     S.tracks.forEach((t,i)=>{
       const s=m[t.path]||{ label:base(t.path), group:'ajoutés', mb:'?' };
       h+='<div class="am-t" data-i="'+i+'"><div class="am-r"><input type="checkbox" data-k="on" title="Mettre ce son dans le fichier ambisonique" '+(t.on?'checked':'')+'><span class="am-n" title="'+esc(t.path)+'">'+esc(s.label)+'</span>'
         +'<span class="am-m">'+(kind[s.group]||esc(s.group))+(s.missing?' · introuvable':' · '+s.mb+' Mo')+'</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">'
-        +(guide&&t.on?'<label title="Voir seulement ce son sur le guide"><input type="radio" name="amsolo" data-a="solo" data-p="'+esc(t.path)+'" '+(solo===t.path?'checked':'')+'> voir seul</label>':'')
+        +(guide&&t.on?'<label title="Voir seulement ce son sur le guide"><input type="checkbox" data-a="solo" data-p="'+esc(t.path)+'" '+(solo===t.path?'checked':'')+'> voir seul</label>':'')
         +(s.group!=='stems'&&!s.missing?'<button class="chip" data-a="stems" title="Séparer une MUSIQUE en 4 stems (batterie, basse, voix, reste) pour les placer à part. Long. À éviter sur des bruitages.">→ stems'+warn('analysis','Nécessite les outils d’analyse (Python, demucs) et ffmpeg')+'</button>':'')
         +(s.group==='ajoutés'?'<button class="chip" data-a="remove" title="Retirer de la liste (le fichier n’est pas effacé)">✕</button>':'')+'</span></div>';
       if(t.on){
@@ -114,25 +116,25 @@
     return h+'</div>';
   }
   function viewHtml(){
-    let h='<div class="am-t"><div class="am-h">3 · Voir d’où vient le son</div><div class="am-m">'+guideNote()+'</div>';
-    if(!guide) return h+'</div>';
+    let h='<div class="am-m">'+guideNote()+'</div>';
+    if(!guide) return h;
     const band=(i,txt,col)=>'<label title="Afficher cette bande de fréquences"><input type="checkbox" data-v="band" data-b="'+i+'" '+(view.bands[i]?'checked':'')+'><span style="color:rgb('+col+')">'+txt+'</span></label>';
-    h+='<div class="am-r"><label title="Dessus : par-dessus la vue 2D. Rouge = grave, vert = médium, bleu = aigu, cercle blanc = centre du son."><input type="checkbox" data-a="showguide" '+(showGuide()?'checked':'')+'> vue de dessus sur la vue 2D</label></div>'
+    h+='<div class="am-r"><label title="Dessus : par-dessus la vue 2D. Rouge = grave, vert = médium, bleu = aigu, cercle blanc = centre du son."><input type="checkbox" data-a="showguide" '+(showGuide()?'checked':'')+'> afficher la vue TOP</label></div>'
       +'<div class="am-r">'+band(0,'grave (&lt; 200 Hz)',BANDS[0])+band(1,'médium',BANDS[1])+band(2,'aigu (&gt; 2 kHz)',BANDS[2])+'</div>'
       +'<div class="am-r"><label title="À gauche : tous les détails. À droite : seulement les sons les plus forts.">détail <input type="range" data-v="focus" min="0" max="100" value="'+view.focus+'" style="width:120px"> sons forts</label>'
       +'<label title="Ne montrer que les débuts de sons (frappes, impacts), utile pour caler des events"><input type="checkbox" data-v="attacks" '+(view.attacks?'checked':'')+'> attaques seules</label></div>'
-      +'<div class="am-m">De face (on regarde vers le nord) :</div><canvas class="am-view" id="amFace" width="440" height="200"></canvas>'
-      +'<div class="am-m">De côté (on regarde depuis l’est) :</div><canvas class="am-view" id="amSide" width="440" height="200"></canvas>'
-      +'<div class="am-m">La stéréo ne contient pas d’information de hauteur : un son « répartie » occupe toutes les hauteurs jusqu’au réglage « hauteur° ». Seul un son placé montre une hauteur précise.</div>';
-    return h+'</div>';
+      +'<div class="am-lab">FRONT</div><canvas class="am-view" id="amFace" width="440" height="200"></canvas>'
+      +'<div class="am-lab">SIDE</div><canvas class="am-view" id="amSide" width="440" height="200"></canvas>'
+      +'<div class="am-m am-foot">Horizon = oreilles à 1 m du sol. La stéréo ne contient pas d’infos de hauteur : l’ambisonie occupe toutes les hauteurs en fonction du réglage « hauteur° ». Seul un son placé à la main montre une hauteur précise.</div>';
+    return h;
   }
   function render(){
     if(!win) return;
     let h=INTRO;
     if(loadErr) h+='<div style="color:#ff6b6b;margin-top:6px">'+esc(loadErr)+'</div>';
     else if(!info) h+='<div class="am-m">chargement…</div>';
-    else h+=soundsHtml()+convertHtml()+viewHtml();
-    const sc=win.scrollTop; win.innerHTML=h+credit; win.scrollTop=sc; renderJob(); if(window.toolApply) toolApply();
+    else h+=soundsHtml()+convertHtml();
+    const sc=win.scrollTop; win.innerHTML=h+credit; win.scrollTop=sc; if(views) views.innerHTML=(info&&!loadErr)?viewHtml():''; renderJob(); if(window.toolApply) toolApply();
   }
   function renderJob(){
     const box=win&&win.querySelector('#ambiJob'); if(!box) return; const j=info&&info.job;
@@ -159,7 +161,7 @@
   }
   function onClick(e){
     const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a, row=el.closest('[data-i]');
-    if(a==='solo'){ solo=el.dataset.p; shown.fill(0); return; }
+    if(a==='solo'){ solo=el.checked?el.dataset.p:''; win.querySelectorAll('input[data-a=solo]').forEach(x=>{ x.checked=x.dataset.p===solo; }); shown.fill(0); return; }
     if(a==='showguide'){ try{ localStorage.setItem(GKEY,el.checked?'1':'0'); }catch(x){} guideOn=el.checked; return; }
     if(a==='add'){ api('pick').then(addFiles); return; }
     if(a==='remove'){ const t=S.tracks[+row.dataset.i]; S.tracks.splice(+row.dataset.i,1); info.sources=[].concat(info.sources||[]).filter(s=>s.path!==t.path); if(solo===t.path) solo=''; render(); save(); return; }
@@ -177,14 +179,16 @@
 
   /* ---------- onglet du panneau de droite ---------- */
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs');
-  let tab=null;
+  let tab=null, views=null;
+  const stage=document.querySelector('.stage'), rightcol=side&&side.closest('.rightcol');
+  const layout=on=>{ document.body.classList.toggle('ambiView',on); dispatchEvent(new Event('resize')); };
   const isOpen=()=>!!side&&side.classList.contains('ambimode');
-  function shut(){ if(!isOpen()) return; side.classList.remove('ambimode'); tab.classList.remove('on'); if(window.syncTabs) syncTabs(); }
+  function shut(){ if(!isOpen()) return; layout(false); side.classList.remove('ambimode'); tab.classList.remove('on'); if(window.syncTabs) syncTabs(); }
   function open(){
     if(window.geoSetView && side.classList.contains('geomode')) geoSetView(false);
     if(window.eventSetView) eventSetView(false);
     side.classList.add('ambimode'); tab.classList.add('on'); const d=document.getElementById('tabDesc'); if(d) d.classList.remove('on');
-    render(); refresh();
+    layout(true); render(); refresh();
   }
   if(tabs){
     tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Spatialiser le son du mix dans le dôme (fichier ambisonique) et voir d’où il vient';
@@ -193,6 +197,7 @@
     win.addEventListener('click',onClick); win.addEventListener('change',onChange);
     win.addEventListener('input',e=>{ if(e.target.type==='number'||e.target.type==='range') onChange(e); });
     win.addEventListener('keydown',e=>e.stopPropagation());
+    if(stage&&rightcol){ views=document.createElement('div'); views.id='ambiViews'; stage.insertBefore(views,rightcol); const top=document.createElement('div'); top.id='amTop'; top.textContent='TOP'; if(wrap) wrap.appendChild(top); views.addEventListener('click',onClick); views.addEventListener('change',onChange); views.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); }); }
     for(const id of ['tabDesc','tabEvent']){ const t=document.getElementById(id); if(t) t.addEventListener('click',shut); }
     new MutationObserver(()=>{ if(side.classList.contains('eventmode')||side.classList.contains('geomode')) shut(); }).observe(side,{ attributes:true, attributeFilter:['class'] });
   }
@@ -206,6 +211,7 @@
 
   /* chaque piste du guide est reliée à son réglage actuel : le guide suit les réglages avant même de reconvertir */
   function trackList(){
+    if(guide.shared) return guide.tracks.map((g,i)=>({ v:g.v, t:Object.assign({ on:true, path:'shared'+i, mode:'stereo', gain:1 }, guide.shared.tracks[i]) }));   /* carte reçue : ses propres réglages */
     const sc=[].concat((info&&info.scene&&info.scene.tracks)||[]), norm=p=>String(p).replace(/\\/g,'/').toLowerCase();
     return guide.tracks.map((g,i)=>{
       const f=sc[i]?norm(sc[i].file):'', t=S.tracks.find(t=>f&&(f===norm(t.path)||f.endsWith('/'+norm(t.path))));
@@ -214,6 +220,7 @@
   }
   function guideNote(){
     if(!guide) return 'Pas encore de guide : il est écrit avec « Convertir » ou « Guide seul ».';
+    if(guide.shared) return 'Carte publiée par '+esc(guide.shared.from)+' avec les phases. « Guide seul » la remplace par la tienne.';
     const have=trackList().filter(x=>x.t).map(x=>x.t), miss=S.tracks.filter(t=>t.on&&!have.includes(t)).length;
     return miss?miss+' son(s) coché(s) absent(s) du guide : relance « Guide seul ».':'Guide prêt ('+guide.tracks.length+' son(s)) ; il suit les réglages en direct. Lance la lecture.';
   }
@@ -224,7 +231,7 @@
     now[(r*NAZ+a)*3+band]+=e;
   }
   function accumulate(time){
-    now.fill(0);
+    now.fill(0); const G=guide.shared||S;
     const fr=Math.floor(time*guide.rate), P=25, w=new Float64Array(P);
     for(const x of trackList()){
       const t=x.t; if(!t||!t.on||(solo&&t.path!==solo)) continue; const o=fr*9; if(o<0||o+8>=x.v.length) continue;
@@ -235,17 +242,17 @@
           if(fr<4||rise(fr)<7||rise(fr-1)>=7) continue;
         }
         const d=x.v[o+b*3+1]/50, c=x.v[o+b*3+2]/100, T=Math.pow(10,(lvl*60/99-60)/10)*t.gain*t.gain;
-        if(t.mode==='stereo' && S.mode!=='front'){   /* tout autour : gain = mid + sin(a) × side, 24 directions */
-          const N=24, rings=+S.height>0?7:1; let sum=0; for(let i=0;i<N;i++){ const sa=Math.sin(2*Math.PI*i/N); w[i]=Math.max(0,(1-d)/2+(1+d)/2*sa*sa+2*c*sa); sum+=w[i]; }
-          if(!sum) continue; for(let i=0;i<N;i++){ const az=360*i/N+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,S.height)); }
+        if(t.mode==='stereo' && G.mode!=='front'){   /* tout autour : gain = mid + sin(a) × side, 24 directions */
+          const N=24, rings=+G.height>0?7:1; let sum=0; for(let i=0;i<N;i++){ const sa=Math.sin(2*Math.PI*i/N); w[i]=Math.max(0,(1-d)/2+(1+d)/2*sa*sa+2*c*sa); sum+=w[i]; }
+          if(!sum) continue; for(let i=0;i<N;i++){ const az=360*i/N+(+G.front); for(let k=0;k<rings;k++) add(az, rings>1?G.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,G.height)); }
         } else if(t.mode==='stereo'){   /* face au nord, comme l'encodeur : 25 azimuts × 7 hauteurs */
           let sum=0; for(let i=0;i<P;i++){ const a=-Math.PI/2+Math.PI*i/(P-1), ca=Math.cos(a), sa=Math.sin(a); w[i]=Math.max(0,(1-d)/2*ca*ca+(1+d)/2*sa*sa+2*c*ca*sa); sum+=w[i]; }
-          if(!sum) continue; const rings=+S.height>0?7:1;
-          for(let i=0;i<P;i++){ const az=(-90+180*i/(P-1))*S.spread+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,S.height)); }
+          if(!sum) continue; const rings=+G.height>0?7:1;
+          for(let i=0;i<P;i++){ const az=(-90+180*i/(P-1))*G.spread+(+G.front); for(let k=0;k<rings;k++) add(az, rings>1?G.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,G.height)); }
         } else {
           let az=+t.az, el=+t.el;
           if(t.mode==='path'&&t.traj&&t.traj.length){ const p=t.traj; let i=0; while(i<p.length-1&&p[i+1][0]<=time) i++; const A=p[i], B=p[Math.min(i+1,p.length-1)], u=B[0]>A[0]?Math.max(0,Math.min(1,(time-A[0])/(B[0]-A[0]))):0; az=A[1]+(B[1]-A[1])*u; el=A[2]+(B[2]-A[2])*u; }
-          add(az+(+S.front)+t.width/2, el, b, T*Math.max(0,1+2*c)/2); add(az+(+S.front)-t.width/2, el, b, T*Math.max(0,1-2*c)/2);
+          add(az+(+G.front)+t.width/2, el, b, T*Math.max(0,1+2*c)/2); add(az+(+G.front)-t.width/2, el, b, T*Math.max(0,1-2*c)/2);
         }
       }
     }
@@ -298,7 +305,6 @@
     ring(ox,blobs(ox,topPos,100),13);
     ox.textAlign='center'; ox.font='700 18px sans-serif'; ox.fillStyle='#000c'; ox.fillRect(CENTER.x-48,8,96,26); ox.fillStyle='#fff'; ox.fillText('▲ NORD',CENTER.x,27);
     ox.font='600 13px sans-serif'; ox.fillStyle='#aab0c4'; ox.fillText('O',18,CENTER.y+4); ox.fillText('E',over.width-18,CENTER.y+4);
-    ox.textAlign='left'; ox.fillText('horizon = oreilles à 1 m du sol', 10, over.height-10);
   }
 
   /* ---------- vues de face et de côté (coupe du dôme : sphère de rayon D3.R, hauteur D3.H) ---------- */

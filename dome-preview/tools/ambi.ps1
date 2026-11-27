@@ -8,7 +8,7 @@
 #   pick    : boîte de dialogue Windows « choisir un fichier son »
 #   run     : (interne) le travail lui-même
 # Encodeur stéréo -> ambisonie : Benoît Maillet (BimBim134/ambisonic), adapté au dôme.
-param([Parameter(Mandatory)][string]$Do, [string]$Mix = '', [string]$Ffmpeg = '')
+param([Parameter(Mandatory)][string]$Do, [string]$Mix = '', [string]$Ffmpeg = '', [string]$User = '')
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = $utf8
@@ -130,7 +130,42 @@ function Start-Encode($u) {
   return 'OK'
 }
 
+# ---------- carte visuelle partagée : publiée avec les phases (publish/<utilisateur>_ambi.js), sans aucun chemin de la machine ----------
+$guideFile = Join-Path $ambi 'ambi-guide.js'
+function Is-Shared($f) { $t = [System.IO.File]::ReadAllText($f); return $t.Substring(0, [Math]::Min(60, $t.Length)).Contains('"shared"') }   # carte reçue d'un autre : jamais republiée sous ton nom
+if ($Do -eq 'share') {
+  if ($User -notmatch '^[A-Za-z0-9_-]{2,30}$') { [Console]::Out.Write('KO utilisateur'); exit 0 }
+  if (-not (Test-Path -LiteralPath $guideFile) -or (Is-Shared $guideFile)) { exit 0 }
+  $sc = Read-Text (Join-Path $ambi 'scene.json'); if (-not $sc) { exit 0 }
+  $sc = $sc | ConvertFrom-Json
+  $tr = @(foreach ($t in @($sc.tracks)) {
+    $e = [ordered]@{ name = (Split-Path ([string]$t.file) -Leaf); mode = 'stereo'; gain = [double]$t.gain }
+    if ($null -ne $t.path) { $e.mode = 'path'; $e.traj = $t.path; $e.width = [double]$t.width }
+    elseif ($null -ne $t.az) { $e.mode = 'fixed'; $e.az = [double]$t.az; $e.el = [double]$t.el; $e.width = [double]$t.width }
+    $e })
+  $sh = [ordered]@{ from = $User; mode = $sc.mode; spread = $sc.spread; height = $sc.height; front = $sc.front; tracks = $tr }
+  $g = [System.IO.File]::ReadAllText($guideFile, [System.Text.Encoding]::UTF8)
+  $head = 'window.AMBI_GUIDE={'; if (-not $g.StartsWith($head)) { exit 0 }
+  $pub = Join-Path $mixDir 'publish'; New-Item -ItemType Directory -Force $pub | Out-Null
+  [System.IO.File]::WriteAllText((Join-Path $pub ($User + '_ambi.js')), $head + '"shared":' + (ConvertTo-Json $sh -Depth 8 -Compress) + ',' + $g.Substring($head.Length), (New-Object System.Text.UTF8Encoding($false)))
+  [Console]::Out.Write('OK'); exit 0
+}
+if ($Do -eq 'pull') {   # récupère la carte publiée par un collaborateur (lue sur origin/main, déjà rapatrié), sans écraser une carte que tu as calculée
+  if ($User -notmatch '^[A-Za-z0-9_-]{2,30}$') { exit 0 }
+  if ((Test-Path -LiteralPath $guideFile) -and -not (Is-Shared $guideFile)) { exit 0 }
+  New-Item -ItemType Directory -Force $ambi | Out-Null
+  $tmp = Join-Path $ambi 'ambi-guide.recu.js'; $mixes = Join-Path $root 'mixes'
+  & cmd.exe /c "git -C `"$mixes`" show origin/main:$Mix/publish/$($User)_ambi.js > `"$tmp`" 2>nul"
+  if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $local = Join-Path $mixDir ('publish\' + $User + '_ambi.js'); if (Test-Path -LiteralPath $local) { Copy-Item -LiteralPath $local $tmp } else { exit 0 } }
+  Move-Item -LiteralPath $tmp -Destination $guideFile -Force
+  [Console]::Out.Write('OK'); exit 0
+}
+
 if ($Do -eq 'list') {
+  if (-not (Test-Path -LiteralPath $guideFile)) {   # pas de carte ici : la plus récente publiée avec les phases
+    $last = Get-ChildItem -LiteralPath (Join-Path $mixDir 'publish') -Filter *_ambi.js -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if ($last) { New-Item -ItemType Directory -Force $ambi | Out-Null; Copy-Item -LiteralPath $last.FullName $guideFile }
+  }
   $saved = Get-Saved
   $sources = @(Get-Sources $saved)
   $scene = $null; $t = Read-Text (Join-Path $ambi 'scene.json'); if ($t) { $scene = $t | ConvertFrom-Json }
