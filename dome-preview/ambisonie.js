@@ -198,7 +198,7 @@
   }
 
   /* ---------- guide : énergie par direction ---------- */
-  const NAZ=48, NEL=10, BANDS=['255,90,42','75,224,122','74,163,255'];
+  const NAZ=48, NEL=10, BANDS=['200,70,40','60,170,95','60,120,200'];   /* teintes atténuées : lisibles sans éblouir */
   let guideOn=showGuide(), over=null, ox=null;
   const sprites=BANDS.map(c=>{ const s=document.createElement('canvas'); s.width=s.height=128; const g=s.getContext('2d'), gr=g.createRadialGradient(64,64,0,64,64,64); gr.addColorStop(0,'rgba('+c+',1)'); gr.addColorStop(.5,'rgba('+c+',.35)'); gr.addColorStop(1,'rgba('+c+',0)'); g.fillStyle=gr; g.fillRect(0,0,128,128); return s; });
   const shown=new Float32Array(NAZ*NEL*3), now=new Float32Array(NAZ*NEL*3);
@@ -217,6 +217,8 @@
     const have=trackList().filter(x=>x.t).map(x=>x.t), miss=S.tracks.filter(t=>t.on&&!have.includes(t)).length;
     return miss?miss+' son(s) coché(s) absent(s) du guide : relance « Guide seul ».':'Guide prêt ('+guide.tracks.length+' son(s)) ; il suit les réglages en direct. Lance la lecture.';
   }
+  /* poids d'une rangée d'élévation : proportionnel à sa taille (cos de l'élévation), comme l'encodeur, pour ne pas entasser le son au sommet */
+  function rw(rings,k,h){ if(rings<2) return 1; let sum=0; for(let j=0;j<rings;j++) sum+=Math.cos(h*j/(rings-1)*D2R); return Math.cos(h*k/(rings-1)*D2R)/sum; }
   function add(az,el,band,e){
     const a=((Math.round(az/(360/NAZ))%NAZ)+NAZ)%NAZ, r=Math.max(0,Math.min(NEL-1,Math.round(el/90*(NEL-1))));
     now[(r*NAZ+a)*3+band]+=e;
@@ -235,11 +237,11 @@
         const d=x.v[o+b*3+1]/50, c=x.v[o+b*3+2]/100, T=Math.pow(10,(lvl*60/99-60)/10)*t.gain*t.gain;
         if(t.mode==='stereo' && S.mode!=='front'){   /* tout autour : gain = mid + sin(a) × side, 24 directions */
           const N=24, rings=+S.height>0?7:1; let sum=0; for(let i=0;i<N;i++){ const sa=Math.sin(2*Math.PI*i/N); w[i]=Math.max(0,(1-d)/2+(1+d)/2*sa*sa+2*c*sa); sum+=w[i]; }
-          if(!sum) continue; for(let i=0;i<N;i++){ const az=360*i/N+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum/rings); }
+          if(!sum) continue; for(let i=0;i<N;i++){ const az=360*i/N+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,S.height)); }
         } else if(t.mode==='stereo'){   /* face au nord, comme l'encodeur : 25 azimuts × 7 hauteurs */
           let sum=0; for(let i=0;i<P;i++){ const a=-Math.PI/2+Math.PI*i/(P-1), ca=Math.cos(a), sa=Math.sin(a); w[i]=Math.max(0,(1-d)/2*ca*ca+(1+d)/2*sa*sa+2*c*ca*sa); sum+=w[i]; }
           if(!sum) continue; const rings=+S.height>0?7:1;
-          for(let i=0;i<P;i++){ const az=(-90+180*i/(P-1))*S.spread+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum/rings); }
+          for(let i=0;i<P;i++){ const az=(-90+180*i/(P-1))*S.spread+(+S.front); for(let k=0;k<rings;k++) add(az, rings>1?S.height*k/(rings-1):0, b, T*w[i]/sum*rw(rings,k,S.height)); }
         } else {
           let az=+t.az, el=+t.el;
           if(t.mode==='path'&&t.traj&&t.traj.length){ const p=t.traj; let i=0; while(i<p.length-1&&p[i+1][0]<=time) i++; const A=p[i], B=p[Math.min(i+1,p.length-1)], u=B[0]>A[0]?Math.max(0,Math.min(1,(time-A[0])/(B[0]-A[0]))):0; az=A[1]+(B[1]-A[1])*u; el=A[2]+(B[2]-A[2])*u; }
@@ -258,11 +260,11 @@
   }
   /* dessine les directions avec la projection donnée (az, el) -> [x, y] ; renvoie le centre du son */
   function blobs(g,project,size){
-    let sx=0, sy=0, tot=0; g.globalCompositeOperation='lighter';
+    let sx=0, sy=0, tot=0;   /* couleurs posées les unes sur les autres (pas additionnées) : jamais plus clair que la couleur de la bande, rien d'éblouissant */
     for(let r=0;r<NEL;r++) for(let a=0;a<NAZ;a++){
       const [x,y]=project(a*360/NAZ, r/(NEL-1)*90);
       for(let b=0;b<3;b++){ const i=(r*NAZ+a)*3+b, e=now[i]; if(e>0){ sx+=e*x; sy+=e*y; tot+=e; }
-        if(shown[i]<0.04) continue; const sz=size*(0.4+0.6*shown[i]); g.globalAlpha=0.65*shown[i]*shown[i]; g.drawImage(sprites[b],x-sz/2,y-sz/2,sz,sz); }
+        if(shown[i]<0.04) continue; const sz=size*(0.4+0.6*shown[i]); g.globalAlpha=0.35*shown[i]*shown[i]; g.drawImage(sprites[b],x-sz/2,y-sz/2,sz,sz); }
     }
     g.globalAlpha=1; g.globalCompositeOperation='source-over';
     return tot>1e-6?[sx/tot,sy/tot]:null;
