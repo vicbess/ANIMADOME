@@ -180,9 +180,12 @@ def main():
     except (OSError, ValueError, KeyError, TypeError):
         pass
     chosen = [t for t in feats['tracks'] if types.get(t['file']) == 'music'] if types else [t for t in feats['tracks'] if 'music' in t['name'].lower()]
-    music = [max(chosen or feats['tracks'], key=lambda t: t['peakDb'])]
-    log('piste séparée en stems :', music[0]['file'])
-    mf = music[0]['path']
+    if types and not chosen:   # des pistes choisies, aucune « Musique » : les stems, la batterie et les temps viennent de l'audio à lire
+        a = json.load(open(os.path.join(mix, 'mix.json'), encoding='utf-8-sig')).get('audio', '')
+        mf = os.path.join(mix, a.replace('/', os.sep)); log('stems séparés sur l\'audio à lire :', os.path.basename(mf))
+    else:
+        music = max(chosen or feats['tracks'], key=lambda t: t['peakDb'])
+        mf = music['path']; log('piste séparée en stems :', music['file'])
     dp = stage_demucs(mix, work, mf); drums = stage_drums(work, dp); beats = stage_beats(mf, work)
     nov, tempo = stage_context(mix, work, feats, drums, beats)
     for t in feats['tracks']: t.pop('novfeat', None); t.pop('path', None)
