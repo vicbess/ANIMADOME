@@ -172,10 +172,10 @@ def main():
     if '--work' in sys.argv: work = sys.argv[sys.argv.index('--work') + 1]
     os.makedirs(work, exist_ok=True); log('mix', mix, '| travail', work)
     feats = stage_features(mix, work)
-    # type de chaque piste choisi dans « Select Audio files » (ambisonie/apres-analyse.json) ; sans ce choix : nom contenant « music », sinon la plus forte
+    # type de chaque piste choisi dans « Select Audio files » (analysis-types.json) ; sans ce choix : nom contenant « music », sinon la plus forte
     types = {}
     try:
-        with open(os.path.join(mix, 'ambisonie', 'apres-analyse.json'), encoding='utf-8-sig') as fh:
+        with open(os.path.join(mix, 'analysis-types.json'), encoding='utf-8-sig') as fh:
             types = {f['name']: f.get('type') for f in json.load(fh)['files']}
     except (OSError, ValueError, KeyError, TypeError):
         pass

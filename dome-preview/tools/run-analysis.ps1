@@ -45,43 +45,7 @@ try {
   L "ETAPE 4/4 : kicks, frappes et temps appliqués au mix"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'apply-analysis-v2.py') $MixDir | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { Fail 7 "application de l'analyse en échec" }
-  # Choix faits par piste dans « Select Audio files » : stems à garder, conversion ambisonique
-  $ambi = Join-Path $MixDir 'ambisonie'; $planFile = Join-Path $ambi 'apres-analyse.json'; $plan = @()
-  if (Test-Path -LiteralPath $planFile) { $plan = @((Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 | ConvertFrom-Json).files) }
-  foreach ($p in @($plan | Where-Object { $_.stems })) {
-    try {
-      $src = Join-Path $tracksDir $p.name
-      if (-not (Test-Path -LiteralPath $src)) { continue }
-      $name = [IO.Path]::GetFileNameWithoutExtension($p.name)
-      L "Ambisonie : stems de $($p.name)"
-      $ErrorActionPreference = 'Continue'
-      $from = $sd   # la piste musique a déjà été séparée par l'analyse
-      if ($drums.Directory.Name -ne $name) {
-        $out = Join-Path $work 'ambi'
-        & $py -I -X utf8 -m demucs -n htdemucs_ft --float32 -o $out $src 2>&1 | Out-Null
-        $from = Join-Path (Join-Path $out 'htdemucs_ft') $name
-      }
-      if (-not (Test-Path -LiteralPath (Join-Path $from 'drums.wav'))) { L "Ambisonie : séparation de $($p.name) impossible"; continue }
-      $info = & ffmpeg -hide_banner -i $src 2>&1 | Out-String
-      $rate = 48000; if ($info -match '(\d{4,6}) Hz') { $rate = [int]$Matches[1] }
-      $dest = Join-Path (Join-Path $ambi 'stems') $name; New-Item -ItemType Directory -Force $dest | Out-Null
-      foreach ($stem in 'drums', 'bass', 'other', 'vocals') { & ffmpeg -hide_banner -nostdin -loglevel error -y -i (Join-Path $from "$stem.wav") -ar $rate -c:a pcm_s24le -rf64 auto (Join-Path $dest "$stem.wav") }
-    } catch { L "Ambisonie : stems non conservés ($($_.Exception.Message))" }
-  }
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
-$convert = @($plan | Where-Object { $_.convert })
-if ($Tracks -and $convert.Count) {
-  L "Ambisonie : les pistes à convertir sont conservées"
-  $keep = Join-Path $ambi 'pistes'; Remove-Item $keep -Recurse -Force -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory -Force $keep | Out-Null
-  foreach ($p in $convert) { if (-not $p.stems) { Move-Item -LiteralPath (Join-Path $tracksDir $p.name) -Destination $keep -Force -ErrorAction SilentlyContinue } }
-}
 if ($Tracks) { L "Suppression des copies de pistes (inutiles après l'analyse)"; Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue }
-if ($convert.Count) {
-  L "Ambisonie : conversion lancée (suivi dans l'onglet Ambisonie)"
-  $r = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ambi.ps1') -Do auto -Mix (Split-Path -Leaf $MixDir)
-  if ("$r" -ne 'OK') { L "Ambisonie : $r" }
-}
-if ($planFile) { Remove-Item -LiteralPath $planFile -Force -ErrorAction SilentlyContinue }
 L "TERMINE : recharge la page pour utiliser la nouvelle analyse."
 exit 0
