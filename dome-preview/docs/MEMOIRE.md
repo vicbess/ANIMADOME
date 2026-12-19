@@ -1,8 +1,17 @@
 # État actuel du projet
-- **Dernière action :** version 2.7.0 publiée (2026-11-27) : onglet Ambisonie, nouveau « Select Audio files », stems facultatifs, DL YouTube, « Connecter l'IA », Ctrl+Z / Y.
-- **Fichiers modifiés :** `ambisonie.js`, `tools/ambi.ps1`, `tools/extra-stems.ps1`, `tools/analyze-v2.py`, `show.template.html`, `serve.ps1`, `Ambisonie/ambisonic/` (encodeur de Benoît Maillet, à créditer).
-- **Bugs / Blocages :** aucun connu. Sessions « Amélioration Ambisonie » : une petite tâche à la fois.
+- **Dernière action :** « Valider » d'une description : choix retoucher / recréer les animations de base (champ `editMode` du prompt [EDIT] : respecter ce choix).
+- **Fichiers modifiés :** `ambisonie.js`, `tools/ambi.ps1`, `release-notes-next.md`. TOP vide sur la carte : normal avec hauteur 60°.
+- **Bugs / Blocages :** aucun connu. « Dupliquer » fait (champ `dup` par piste).
+- **Animations de l’ambisonie (2026-11-27, non commité)** : clef = [t, az, el, étendue°, symétrie 0..1] (encodeur recompilé : symétrie = part au point opposé par le centre, même hauteur, amplitudes a = 1 − s/2 et s/2, W inchangé) ; az déroulé (plus court chemin) ; panneau « Son sélectionné » (étendue, symétrie, annuler / rétablir Ctrl+Z / Ctrl+Y, effacer les clefs = retour à az / el de la piste, jamais modifiés par les clefs) ; « Retour live stéréo (casque) » = PannerNode HRTF par canal des sons placés, coupé en quittant l’onglet. Reste : écoute par Valentin.
+- **2026-11-27, ensuite (non commité)** : « attaques » remplacé par « contraste » ; plus de choix « trajectoire » (un son animé reste « placement manuel ») ; fréquences mélangées converties par `ambi.ps1` ; création en arrière-plan (barre + fenêtre de fin) ; échec = anciens fichiers intacts (vérifié). Clef = [t, az, el, étendue, sym 0..2 (2 = quatre points à 90°), volume] ; boutons annuler / rétablir retirés (raccourcis sous la timeline) ; message de réussite seulement dans la fenêtre de fin.
 - **Ambisonie, à faire :** écoute sur le dôme (hauteur 60° ou 90°) ; croix déplaçables aussi en 3D ; étape 3 (event qui suit le son). Détail : section « Ambisonie » ci-dessous.
+- **2026-12-19 (non commité)** : « Éditer la description » valide sans IA (phase marquée « stale » dans localStorage `animadome.stale.<mix>` : texte rouge + note) ; fenêtre de validation avec coche « Regénérer par IA » ; en-tête de phase : nom + timing à gauche ; bouton « Créer anim de base » (prompt kind `create`, champ `createKind` base|events, précisions de l'auteur) — le veilleur / l'IA doit savoir traiter `[CREATE]`. Fin d'analyse = Vue Piste ; `parse-descriptif.ps1` prend la durée de `analysis2.js`.
+- **2026-12-19, UI DESCRIPTIF** : boutons raccourcis (tooltips = noms complets), `aniCreateFirstPhase` (écrit `[00:00 => fin] Phase par défaut` dans le .txt) via le menu de la bande de phases quand `PH` est vide ; vérifié à l'écran sans IA, création réelle non testée.
+- **Phase vierge (2026-12-19)** : `applyDescriptif` ajoute à `PH` une phase `blank:true` pour le temps sans phase en fin de mix ou mix vide ; écrite dans le .txt par `aniCreateFirstPhase(a,b,quiet,split)` à la 1re édition ; exclue de la publication. Les trous au début ou entre deux phases restent seulement en pointillés (menu « Créer cette phase ») pour ne pas décaler les rangs. Non testé : écriture réelle.
+- **RÈGLE (2026-12-19) : aucune anim n'est créée ni modifiée tant que l'auteur n'a pas cliqué sur « Créer l'anim de la phase »** ; valider une description ne génère plus de prompt [EDIT] (phase marquée « stale », texte rouge). Ne pas traiter d'éventuels anciens [EDIT].
+- **Sous-titre de phase** = contexte général, partie de la description qui génère les anims : éditable (1re ligne de `#phTech` en édition, `splitEdit`/`endTitleEdit`), `/api/phase-text` kind `title` (serve.ps1, à relancer) ; client testé, écriture serveur non testée.
+- **Lancement (2026-12-19)** : tout passe par `RUN_ANIMADOME.bat` → `launch.ps1` (stoppe l'ancien serveur du port, relance, ouvre Chrome) ; `serve.ps1` quitte seul quand plus aucune page ne le ping (`ShouldQuit`). Testé sur un port de test ; pas encore avec Chrome réel.
+- **Sylvasonic (2026-12-19, non commité)** : 13 effets dessinés avec les barres (`svG()`, bloc « FORÊT, seconde génération » du template), `tools/voix.py` → `voix.js` (chargé par la page), `tools/planche.js` (planche de contact `svSheet([[t,'+'],…],colonnes)`) ; 9 phases refaites, en attente du retour de l'auteur ; détail dans le `CONTEXT.md` du mix.
 - **Règle de test :** ne pas relancer d'analyse sur un mix de l'auteur sans demande (les animations se calent dessus).
 
 # MÉMOIRE de l'outil ANIMADÔME (détail, à lire à la demande ; le bloc ci-dessus suffit au démarrage)
@@ -56,7 +65,7 @@ Pour un prompt :
 4. Ajoute l'id du prompt dans `prompts-done.json` (`{ "<id>": "résumé" }`).
 5. Relance le veilleur.
 
-Les boutons « Éditer la description » et « Nettoyer l'anim de la phase » envoient aussi des prompts (`[EDIT]`, `[CLEAN]`) : relis la phase, applique, et pour `[CLEAN]` écris le rapport dans `clean/` en demandant confirmation.
+Les boutons « Éditer la description » et « Nettoyer l'anim de la phase » envoient aussi des prompts (`[EDIT]`, `[CLEAN]`) : relis la phase, applique, et pour `[CLEAN]` écris le rapport dans `clean/` en demandant confirmation ; `[CLEAN]` lisse aussi les transitions avec la phase précédente et la suivante (type `transition`, sans toucher aux phases voisines).
 
 ## Règles détaillées (détail)
 - **Events** : le nom d'un **type** d'event est unique (18 caractères max) ; plusieurs occurrences d'un même type partagent ce nom (par exemple les « Ruée »). Catégories de la banque : *Volcano*, *Geometric*, *Basics*, *Water*, *Sky*, *Stone*. Les descriptions de la banque (`eventTypes`) ne contiennent **ni timing ni couleur**.
@@ -108,3 +117,4 @@ Les boutons « Éditer la description » et « Nettoyer l'anim de la phase » en
 
 ## Notes de version
 **Notes de version** : `dome-preview/release-notes-next.md` (local, ignoré par Git) contient les nouveautés de la prochaine version ; **ajoutes-y une ligne à chaque changement notable de l'outil**. La fenêtre « publish tool version » la pré-remplit (modifiable) et le serveur la vide après une publication réussie.
+**Notice (`README.md`)** : à relire avant chaque publication de version (nouveautés comprises) ; **courte** (demande de l’auteur, 2026-11-27) : les grandes étapes, jamais ce que les infobulles de la page expliquent déjà.

@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.8.0 — 2026-12-19
+
+- Descriptif : « Éditer la description » enregistre le texte sans jamais lancer d'animation ; la phase passe en rouge avec la note « L'anim ne prend pas encore les modifs suivantes » jusqu'au clic sur « Créer l'anim de la phase » (animations de base ou events, avec précisions). Le sous-titre de la phase (contexte général) est éditable. Se promener dans la timeline pendant l'édition ne valide plus le texte.
+- « Clean anim/transitions de phase » (ex-Nettoyer l'anim) lisse aussi les transitions avec les phases voisines.
+- Phase vierge par défaut : le temps sans phase (fin de mix, mix vide) est une vraie phase en pointillés, écrite dans le descriptif à sa première modification ; les autres trous sont cadrés en pointillés avec « Créer cette phase ».
+- En-tête de phase : nom et timing à gauche (flèche →), boutons en haut, textes plus petits ; « Éditer » sans badge IA ; phrases d'onglet centrées.
+- Phases : insertion dans la dernière entrée de fxmap.js corrigée (virgule manquante), plus de création en double, jamais de phases qui se chevauchent.
+- Lancement : RUN_ANIMADOME.bat relance proprement le serveur et ouvre Chrome ; le serveur s'arrête seul quand la dernière page est fermée (jamais pendant une analyse, un rendu ou un téléchargement).
+- Analyse : à la fin, la timeline repasse en Vue Piste entière ; la durée du mix vient de l'analyse si elle dépasse la dernière phase.
+- Connecter l'IA : message d'erreur précisé (claude auth login, ou veilleur de prompts dans une session Claude).
+- Ambisonie : placement manuel, dupliquer un son, clefs (étendue, symétrie, double symétrie, volume), annuler / rétablir, retour live stéréo (casque), création en arrière-plan avec fenêtre de fin, conversion automatique des fréquences, « contraste » dans la visualisation, onglet réorganisé et notice (README) raccourcie.
+- Banque d'effets : 13 nouveaux effets de forêt qui dessinent avec les barres du dôme (Canopée, Chants, Éclosion, Stridule, Didgé, Volute, Arpège, Transe, Géants, Coassée, Marais, Fontaine, Chœur).
+
 ## v2.7.0 — 2026-11-27
 
 - Ambisonie : nouvel onglet. Conversion du son en fichier ambisonique (ambiX, WavPack ou WAV 24 bits) avec l'encodeur de Benoît Maillet livré avec l'outil ; sons répartis tout autour ou « à placer ».

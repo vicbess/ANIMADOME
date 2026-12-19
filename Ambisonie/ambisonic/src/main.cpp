@@ -226,8 +226,8 @@ namespace
             for (size_t f = 0; f < got; ++f)
             {
                 const double a = static_cast<double>(f) / static_cast<double>(got);
-                const double l = g * 0.5 * in_[f * nch];
-                const double r = nch == 2 ? g * 0.5 * in_[f * nch + 1] : l;
+                const double l = 0.5 * in_[f * nch];
+                const double r = nch == 2 ? 0.5 * in_[f * nch + 1] : l;
                 double *dst = mix + f * C;
                 for (size_t c = 0; c < C; ++c)
                 {
@@ -251,9 +251,32 @@ namespace
             const sde::Keyframe k = sde::position_at(track_.path, t);
             const double el = std::max(-90.0, std::min(90.0, k.el)) * kDeg;
             const double az = k.az * kDeg + front_;
-            const double half = 0.5 * track_.width * kDeg;
+            const double half = 0.5 * (k.width < 0.0 ? track_.width : k.width) * kDeg;
             sde::sn3d_row_into(order_, az + half, el, gl);
             sde::sn3d_row_into(order_, az - half, el, gr);
+            // Symmetry: the source is shared with the point opposite through the
+            // centre of the dome (sym 1), then with four points 90 degrees apart
+            // (sym 2), same height. Amplitudes always sum to 1: W unchanged.
+            const double s = std::max(0.0, std::min(2.0, k.sym));
+            const size_t C = static_cast<size_t>(channels_);
+            if (s > 0.0)
+            {
+                const double s1 = std::min(1.0, s), s2 = std::max(0.0, s - 1.0);
+                const double w[4] = {s > 1.0 ? 0.5 - 0.25 * s2 : 1.0 - 0.5 * s1, 0.25 * s2,
+                                     s > 1.0 ? 0.5 - 0.25 * s2 : 0.5 * s1, 0.25 * s2};
+                tmp_.resize(C);
+                for (size_t c = 0; c < C; ++c) { gl[c] *= w[0]; gr[c] *= w[0]; }
+                for (int p = 1; p < 4; ++p)
+                {
+                    if (w[p] <= 0.0) continue;
+                    sde::sn3d_row_into(order_, az + half + 0.5 * p * kPi, el, tmp_.data());
+                    for (size_t c = 0; c < C; ++c) gl[c] += w[p] * tmp_[c];
+                    sde::sn3d_row_into(order_, az - half + 0.5 * p * kPi, el, tmp_.data());
+                    for (size_t c = 0; c < C; ++c) gr[c] += w[p] * tmp_[c];
+                }
+            }
+            const double v = k.vol < 0.0 ? track_.gain : k.vol;
+            for (size_t c = 0; c < C; ++c) { gl[c] *= v; gr[c] *= v; }
         }
 
         sde::Track track_;
@@ -265,6 +288,7 @@ namespace
         std::vector<double> matrix_;
         std::vector<float> in_;
         std::vector<double> gl0_, gr0_, gl1_, gr1_;
+        mutable std::vector<double> tmp_;
         bool want_guide_ = false;
         sde::GuideTrack guide_;
     };

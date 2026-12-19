@@ -49,7 +49,7 @@
     error=''; $('aiConnect').blur();
     if(!st.connected) $('aiState').textContent='Connexion…';
     const r=await call(st.connected?'disconnect':'connect').catch(e=>'KO '+e.message);
-    if(r!=='OK') error=r==='KO LOGIN'?'Claude Code n’est pas connecté à ton compte. Dans PowerShell, lance une fois : claude auth login   puis reclique « Connecter l’IA ».':(/^KO/.test(r)?r.slice(3):'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.');
+    if(r!=='OK') error=r==='KO LOGIN'?'Animadôme ne peut pas utiliser la connexion de Claude Desktop (elle reste interne à l’application). Deux solutions : (1) dans PowerShell, lance une fois : claude auth login   puis reclique « Connecter l’IA » ; (2) dans une session Claude Desktop ouverte sur ce dossier, demande « lance le veilleur de prompts » (la connexion passe alors par cette session, sans login).':(/^KO/.test(r)?r.slice(3):'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.');
     await poll();
   };
   $('aiStop').onclick=()=>call('stop').then(poll);

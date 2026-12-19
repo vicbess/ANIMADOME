@@ -16,6 +16,9 @@ struct Keyframe {
     double t = 0.0;
     double az = 0.0;
     double el = 0.0;
+    double width = -1.0;  // degrees between L and R at this key; < 0 = the track width
+    double sym = 0.0;     // 0..1: towards az + 180 (same height); 1..2: towards four points, 90 degrees apart
+    double vol = -1.0;    // linear volume at this key; < 0 = the track gain
 };
 
 struct Track {

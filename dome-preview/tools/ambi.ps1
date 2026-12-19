@@ -1,8 +1,9 @@
 ﻿# Fenêtre « Ambisonie » de la page : appelé par serve.ps1 (route /api/rec-ambi?do=...&mix=...).
 #   list    : sources, réglages enregistrés, résultats et travail en cours (JSON)
 #   types   : { files: [{ name, type }] } sur l'entrée standard ; type des pistes pour la prochaine analyse (analysis-types.json)
-#   start   : réglages reçus sur l'entrée standard ; lance l'encodage (ou le guide seul) en arrière-plan
-#   stems   : { "path": "..." } sur l'entrée standard ; sépare le fichier en 4 stems (Demucs) en arrière-plan
+#   start   : réglages reçus sur l'entrée standard ; lance en arrière-plan les outputs cochés (stems, fichier ambisonique, guide)
+#   final   : comme start, mais le fichier ambisonique final est écrit à l'endroit choisi (boîte de dialogue)
+#   delete  : { "path": "..." } sur l'entrée standard ; envoie une piste à la corbeille (jamais l'audio du mix)
 #   status  : avancement du travail en cours (JSON)
 #   cancel  : arrête le travail en cours
 #   pick    : boîte de dialogue Windows « choisir un fichier son »
@@ -84,6 +85,7 @@ function Job-Status {
     elseif ($l -match '^ETAPE (.*)') { $s.label = $Matches[1] }
     elseif ($l -match '^WAVPACK') { $s.label = 'compression WavPack (sans perte)' }
   }
+  $s.lowered = [bool](@($lines | Where-Object { $_ -match '^ETAPE volume baiss' }).Count)
   $s.log = (@($lines | Where-Object { $_ -notmatch '^PROGRESS ' }) | Select-Object -Last 8) -join "`n"
   if (-not $s.running) { $s.ok = ((Read-Text $doneFile).Trim() -eq '0') }
   return $s
@@ -112,23 +114,30 @@ function Get-Sources($saved) {
   if ($mj.audio) { $sources += Source-Info $mj.audio 'mix' }
   if ($saved) {   # fichiers ajoutés à la main : gardés dans la liste
     $known = @($sources | ForEach-Object { $_.path })
-    foreach ($tr in @($saved.tracks)) { if ($tr.path -and ($known -notcontains $tr.path) -and ($tr.path -notmatch '^(tracks|ambisonie/pistes)/')) { $sources += Source-Info $tr.path 'ajoutés' } }
+    foreach ($tr in @($saved.tracks)) { if ($tr.path -and -not $tr.dup -and ($known -notcontains $tr.path) -and ($tr.path -notmatch '^(tracks|ambisonie/pistes)/')) { $sources += Source-Info $tr.path 'ajoutés' } }
   }
   return $sources
 }
 
 # Écrit la scène à partir des réglages et lance l'encodage ; renvoie 'OK' ou 'KO ...'
-function Start-Encode($u) {
+function Start-Encode($u, $finalPath = '') {
   if (-not (Test-Path -LiteralPath $encoder)) { return 'KO encodeur absent : lance Ambisonie\ambisonic\build-cli.ps1' }
   if (Job-Running) { return 'KO un travail ambisonique est déjà en cours' }
-  $list = @()
+  $combine = ($u.outAudio -ne $false); $mkGuide = ($u.outGuide -ne $false); $mkStems = ($u.outStems -ne $false)
+  if ($finalPath) { $combine = $true; $mkGuide = $true }
+  $list = @(); $separate = @()
   foreach ($tr in @($u.tracks)) {
     if (-not $tr.on) { continue }
     $full = To-Full $tr.path
     if (-not (Test-Path -LiteralPath $full)) { return "KO fichier introuvable : $($tr.path)" }
     $e = [ordered]@{ file = $full; gain = [double]$tr.gain }
+    if ($tr.dup) { $e.copy = [int]$tr.dup }   # copie d'un son placé ailleurs (ignoré par l'encodeur)
     if ($tr.mode -eq 'fixed') { $e.az = [double]$tr.az; $e.el = [double]$tr.el; $e.width = [double]$tr.width }
     elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
+    elseif ($mkStems -and $tr.mode -eq 'stems') {
+      $d = Join-Path (Join-Path $ambi 'stems') ([IO.Path]::GetFileNameWithoutExtension($full))
+      if (@(Get-ChildItem -LiteralPath $d -Filter *.wav -ErrorAction SilentlyContinue).Count -lt 4) { $separate += $full }
+    }
     $list += $e
   }
   if (-not $list.Count) { return 'KO aucune piste cochée' }
@@ -136,7 +145,8 @@ function Start-Encode($u) {
   $mode = 'around'; if ($u.mode -eq 'front') { $mode = 'front' }
   $scene = [ordered]@{ order = $order; mode = $mode; spread = [double]$u.spread; height = [double]$u.height; front = [double]$u.front; gain = [double]$u.gain; tracks = @($list) }
   Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $scene -Depth 8)
-  Start-Job2 'encode' @{ guideOnly = [bool]$u.guideOnly; format = $fmt; name = "$Mix-ambix-o$order" }
+  if (-not $combine -and -not $mkGuide -and -not $separate.Count) { return 'KO rien à créer : coche un output' }
+  Start-Job2 'encode' @{ combine = $combine; guide = $mkGuide; separate = @($separate); finalPath = $finalPath; format = $fmt; name = "$Mix-ambix-o$order" }
   return 'OK'
 }
 
@@ -217,12 +227,30 @@ if ($Do -eq 'start') {
   exit 0
 }
 
-if ($Do -eq 'stems') {
+if ($Do -eq 'delete') {
   $u = Read-Body | ConvertFrom-Json
-  $full = To-Full $u.path
-  if (-not (Test-Path -LiteralPath $full)) { [Console]::Out.Write('KO fichier introuvable'); exit 0 }
+  $src = @(Get-Sources (Get-Saved)) | Where-Object { $_.path -eq $u.path } | Select-Object -First 1
+  if (-not $src -or $src.group -eq 'mix' -or $src.missing) { [Console]::Out.Write('KO ce fichier ne peut pas être supprimé'); exit 0 }
+  if (Job-Running) { [Console]::Out.Write('KO un travail ambisonique est en cours'); exit 0 }
+  try {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile((To-Full $src.path), 'OnlyErrorDialogs', 'SendToRecycleBin')
+    [Console]::Out.Write('OK')
+  } catch { [Console]::Out.Write('KO ' + $_.Exception.Message) }
+  exit 0
+}
+
+if ($Do -eq 'final') {
+  $body = Read-Body
+  $u = $body | ConvertFrom-Json
   New-Item -ItemType Directory -Force $ambi | Out-Null
-  Start-Job2 'stems' @{ source = $full }
+  Write-Text (Join-Path $ambi 'reglages.json') $body
+  $fmt = 'wv'; if ($u.format -eq 'wav') { $fmt = 'wav' }
+  $scr = "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false; `$f = New-Object System.Windows.Forms.Form; `$f.TopMost = `$true; `$f.ShowInTaskbar = `$false; `$f.Opacity = 0; `$f.StartPosition = 'CenterScreen'; `$f.Show(); `$f.Activate(); `$d = New-Object System.Windows.Forms.SaveFileDialog; `$d.Title = 'Ambisonie finale'; `$d.Filter = 'Ambisonie (*.$fmt)|*.$fmt'; `$d.FileName = '$Mix-ambix-o$([int]$u.order).$fmt'; if (`$d.ShowDialog(`$f) -eq 'OK') { [Console]::Out.Write(`$d.FileName) }"
+  $dest = [string](& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scr))))
+  if (-not $dest) { [Console]::Out.Write('ANNULE'); exit 0 }
+  $r = Start-Encode $u $dest.Trim()
+  if ($r -ne 'OK') { [Console]::Out.Write($r) }
   exit 0
 }
 
@@ -230,46 +258,18 @@ if ($Do -eq 'run') {
   $ErrorActionPreference = 'Continue'
   function Log($t) { Add-Content -LiteralPath $logFile -Value $t -Encoding UTF8 }
   function Log-Line($t) { if ($t.Trim() -and $t -ne 'System.Management.Automation.RemoteException') { Log $t } }   # lignes vides de la sortie d'erreur : ignorées
-  $code = 1
-  try {
-    $job = Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json
-    $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' }
-    if ($job.type -eq 'encode') {
-      $guideTmp = Join-Path $ambi 'ambi-guide.part.js'
-      $a = @('--scene', (Join-Path $ambi 'scene-job.json'), '--guide', $guideTmp, '--progress', '--format', $job.format, '--ffmpeg', $ff)
-      $part = Join-Path $ambi ($job.name + '.part.' + $job.format)
-      if ($job.guideOnly) { $a += '--no-audio'; Log 'ETAPE calcul du guide' } else { $a += @('--out', $part); Log 'ETAPE encodage' }
-      & $encoder @a 2>&1 | ForEach-Object { Log-Line "$_" }
-      $code = $LASTEXITCODE
-      if ($code -eq 0) {
-        if (-not $job.guideOnly) { Move-Item -LiteralPath $part -Destination (Join-Path $ambi ($job.name + '.' + $job.format)) -Force }
-        Move-Item -LiteralPath $guideTmp -Destination (Join-Path $ambi 'ambi-guide.js') -Force
-        Move-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Destination (Join-Path $ambi 'scene.json') -Force
-        $sc = Read-Text (Join-Path $ambi 'scene.json') | ConvertFrom-Json
-        $ts = @($sc.tracks); $k = 0
-        foreach ($t in $ts) {
-          $k++; $dst = To-Full (Listen-Rel $t.file)
-          if ((Test-Path -LiteralPath $dst) -and ((Get-Item -LiteralPath $dst).LastWriteTimeUtc -gt (Get-Item -LiteralPath $t.file).LastWriteTimeUtc)) { continue }
-          Log ("ETAPE copie d'écoute $k/$($ts.Count)"); Log ('PROGRESS ' + (($k - 1) / $ts.Count).ToString([Globalization.CultureInfo]::InvariantCulture))
-          New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
-          & $ff -hide_banner -nostdin -loglevel error -y -i $t.file -vn -c:a libmp3lame -b:a 128k ($dst + '.part.mp3') 2>&1 | ForEach-Object { Log-Line "$_" }
-          if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath ($dst + '.part.mp3') -Destination $dst -Force } else { Remove-Item -LiteralPath ($dst + '.part.mp3') -Force -ErrorAction SilentlyContinue }
-        }
-        Log 'ETAPE terminé'
-      } else { Remove-Item -LiteralPath $part, $guideTmp -Force -ErrorAction SilentlyContinue }
-    }
-    else {
+  function Split-Stems($source) {   # 4 stems Demucs, rangés dans ambisonie/stems/<piste>/ ; renvoie ce dossier
       Log 'ETAPE vérification des outils d''analyse'
       $chk = & (Join-Path $PSScriptRoot 'check-analysis.ps1') | ConvertFrom-Json
       if (-not $chk.ok) { throw ('outils d''analyse manquants : ' + ($chk.missing -join ', ')) }
       $work = Join-Path $env:TEMP ('animadome_ambi_' + [guid]::NewGuid().ToString('N'))
       try {
         # les stems de Demucs sortent en 44,1 kHz : ils sont remis à la fréquence de la source (l'encodeur exige une seule fréquence)
-        $info = & $ff -hide_banner -i $job.source 2>&1 | Out-String
+        $info = & $ff -hide_banner -i $source 2>&1 | Out-String
         $rate = 48000; if ($info -match '(\d{4,6}) Hz') { $rate = [int]$Matches[1] }
         $script:pass = 1; $script:last = -1
         Log 'ETAPE séparation en stems (long)'
-        & $chk.python -I -X utf8 -m demucs -n htdemucs_ft --float32 -o $work $job.source 2>&1 | ForEach-Object {
+        & $chk.python -I -X utf8 -m demucs -n htdemucs_ft --float32 -o $work $source 2>&1 | ForEach-Object {
           if ("$_" -match '(\d+)%\|') {
             $pc = [int]$Matches[1]
             if ($pc -lt $script:last - 20) { $script:pass++ }
@@ -278,17 +278,100 @@ if ($Do -eq 'run') {
         }
         $stemFiles = @(Get-ChildItem $work -Recurse -Filter *.wav -ErrorAction SilentlyContinue)
         if ($LASTEXITCODE -ne 0 -or $stemFiles.Count -lt 4) { throw 'la séparation a échoué' }
-        $dest = Join-Path (Join-Path $ambi 'stems') ([IO.Path]::GetFileNameWithoutExtension($job.source))
+        $dest = Join-Path (Join-Path $ambi 'stems') ([IO.Path]::GetFileNameWithoutExtension($source))
         New-Item -ItemType Directory -Force $dest | Out-Null
         foreach ($s in $stemFiles) {
           Log ('ETAPE écriture de ' + $s.Name)
           & $ff -hide_banner -nostdin -loglevel error -y -i $s.FullName -ar $rate -c:a pcm_s24le -rf64 auto (Join-Path $dest $s.Name) 2>&1 | ForEach-Object { Log "$_" }
           if ($LASTEXITCODE -ne 0) { throw ('écriture de ' + $s.Name + ' impossible') }
         }
-        Log 'ETAPE terminé'; $code = 0
       } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
+      return $dest
+  }
+  $code = 1
+  try {
+    $job = Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json
+    $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' }
+    $sources = @($job.separate | Where-Object { $_ })
+    if ($sources.Count) {   # les stems remplacent la musique dont ils sortent dans la scène, avec son gain
+      $sc = Read-Text (Join-Path $ambi 'scene-job.json') | ConvertFrom-Json
+      $tracks = @($sc.tracks)
+      foreach ($src in $sources) {
+        $dir = Split-Stems $src
+        $tracks = @(foreach ($t in $tracks) {
+          if ($t.file -eq $src) { Get-ChildItem -LiteralPath $dir -File -Filter *.wav | ForEach-Object { [pscustomobject]@{ file = $_.FullName; gain = $t.gain } } } else { $t } })
+      }
+      $sc.tracks = $tracks
+      Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $sc -Depth 8)
+    }
+    if (-not $job.combine -and -not $job.guide) { Log 'ETAPE terminé'; $code = 0 }
+    else {
+      $guideTmp = Join-Path $ambi 'ambi-guide.part.js'
+      $part = Join-Path $ambi ($job.name + '.part.' + $job.format)
+      $a = @('--scene', (Join-Path $ambi 'scene-job.json'), '--progress', '--format', $job.format, '--ffmpeg', $ff)
+      if ($job.guide) { $a += @('--guide', $guideTmp) }
+      if ($job.combine) { $a += @('--out', $part); Log 'ETAPE encodage' } else { $a += '--no-audio'; Log 'ETAPE calcul du guide' }
+      # l'encodeur exige une seule fréquence : les fichiers différents sont convertis dans un dossier temporaire (la scène gardée désigne toujours les originaux)
+      $encScene = Join-Path $ambi 'scene-job.json'
+      $sc = Read-Text $encScene | ConvertFrom-Json
+      $rates = @(foreach ($t in @($sc.tracks)) { $i = & $ff -hide_banner -i $t.file 2>&1 | Out-String; if ($i -match 'Audio:.*?(\d{4,6}) Hz') { [int]$Matches[1] } else { 0 } })
+      $target = 48000; $seen = @($rates | Where-Object { $_ } | Select-Object -Unique); if ($seen.Count -eq 1) { $target = $seen[0] }
+      $resampled = Join-Path $ambi 'reechantillon'
+      if (@($rates | Where-Object { $_ -and $_ -ne $target }).Count) {
+        Remove-Item -LiteralPath $resampled -Recurse -Force -ErrorAction SilentlyContinue
+        $k = 0
+        foreach ($t in @($sc.tracks)) {
+          if ($rates[$k] -and $rates[$k] -ne $target) {
+            $d = Join-Path $resampled "$k"; New-Item -ItemType Directory -Force $d | Out-Null
+            $out = Join-Path $d ([IO.Path]::GetFileNameWithoutExtension($t.file) + '.wav')
+            Log ('ETAPE conversion en ' + $target + ' Hz : ' + (Split-Path ([string]$t.file) -Leaf))
+            & $ff -hide_banner -nostdin -loglevel error -y -i $t.file -vn -ar $target -c:a pcm_s24le -rf64 auto $out 2>&1 | ForEach-Object { Log "$_" }
+            if ($LASTEXITCODE -ne 0) { throw ('conversion de fréquence impossible : ' + (Split-Path ([string]$t.file) -Leaf)) }
+            $t.file = $out
+          }
+          $k++
+        }
+        $encScene = Join-Path $ambi 'scene-enc.json'
+        Write-Text $encScene (ConvertTo-Json $sc -Depth 8)
+        $a[1] = $encScene
+      }
+      $script:lower = 0
+      $run = { & $encoder @a 2>&1 | ForEach-Object { if ("$_" -match 'try --gain ([0-9.]+)') { $script:lower = [double]::Parse($Matches[1].TrimEnd('.'), [Globalization.CultureInfo]::InvariantCulture) }; Log-Line "$_" } }
+      & $run
+      $code = $LASTEXITCODE
+      if ($code -eq 0 -and $script:lower -gt 0) {   # la somme des sons sature : une seconde passe, un peu moins fort
+        $sc = Read-Text (Join-Path $ambi 'scene-job.json') | ConvertFrom-Json
+        $sc.gain = [Math]::Floor($script:lower * 990) / 1000
+        Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $sc -Depth 8)
+        if ($encScene -ne (Join-Path $ambi 'scene-job.json')) { $es = Read-Text $encScene | ConvertFrom-Json; $es.gain = $sc.gain; Write-Text $encScene (ConvertTo-Json $es -Depth 8) }
+        Log ('ETAPE volume baissé (gain ' + $sc.gain + ') pour éviter la saturation')
+        & $run
+        $code = $LASTEXITCODE
+      }
+      if ($code -eq 0) {
+        if ($job.combine) {
+          $final = [string]$job.finalPath; if (-not $final) { $final = Join-Path $ambi ($job.name + '.' + $job.format) }
+          Move-Item -LiteralPath $part -Destination $final -Force -ErrorAction Stop
+        }
+        if ($job.guide) {
+          Move-Item -LiteralPath $guideTmp -Destination (Join-Path $ambi 'ambi-guide.js') -Force
+          Move-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Destination (Join-Path $ambi 'scene.json') -Force
+          $sc = Read-Text (Join-Path $ambi 'scene.json') | ConvertFrom-Json
+          $ts = @($sc.tracks); $k = 0
+          foreach ($t in $ts) {
+            $k++; $dst = To-Full (Listen-Rel $t.file)
+            if ((Test-Path -LiteralPath $dst) -and ((Get-Item -LiteralPath $dst).LastWriteTimeUtc -gt (Get-Item -LiteralPath $t.file).LastWriteTimeUtc)) { continue }
+            Log ("ETAPE copie d'écoute $k/$($ts.Count)"); Log ('PROGRESS ' + (($k - 1) / $ts.Count).ToString([Globalization.CultureInfo]::InvariantCulture))
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
+            & $ff -hide_banner -nostdin -loglevel error -y -i $t.file -vn -c:a libmp3lame -b:a 128k ($dst + '.part.mp3') 2>&1 | ForEach-Object { Log-Line "$_" }
+            if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath ($dst + '.part.mp3') -Destination $dst -Force } else { Remove-Item -LiteralPath ($dst + '.part.mp3') -Force -ErrorAction SilentlyContinue }
+          }
+        } else { Remove-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Force -ErrorAction SilentlyContinue }
+        Log 'ETAPE terminé'
+      } else { Remove-Item -LiteralPath $part, $guideTmp -Force -ErrorAction SilentlyContinue }
     }
   } catch { Log ('ERREUR : ' + $_.Exception.Message) }
+  Remove-Item -LiteralPath (Join-Path $ambi 'reechantillon'), (Join-Path $ambi 'scene-enc.json') -Recurse -Force -ErrorAction SilentlyContinue
   Write-Text $doneFile "$code"
   exit $code
 }

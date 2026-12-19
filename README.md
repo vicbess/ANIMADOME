@@ -32,18 +32,24 @@ Lire et utiliser l'outil ne demande aucun compte. **Publier** (une version de l'
 
 ## Ce que fait l'outil
 
-- **Vue 2D** : la référence exacte du dôme (pensée pour l'export).
-- **Vue 3D** (visualisation seule) : caméras *Top*, *Free* (le dôme tourne à la souris, on peut passer dessous) et *Centre* (point de vue du public, à hauteur d'yeux, molette = zoom) ; halo des LEDs et ciel étoilé.
-- **GéoLists** : visualiseur de formes géométriques du dôme (triangles, pentagones, cercles, lignes…), avec sélection par barres et une formule réutilisable pour décrire une sélection.
-- **Timeline** : un mix découpé en phases ; chaque phase combine des effets continus et des **events** ponctuels (posés, déplacés, étirés, dupliqués sur la timeline). Un clic sur la barre colorée d'une phase ouvre son menu.
-- **Journal des effets** : un encart par effet ou event actif (bleu pour les events) ; la description détaillée apparaît au survol.
-- **Event Bank** : catalogue d'events classés en *Volcano*, *Geometric*, *Basics*, *Water*, *Sky* et *Stone*.
-- **Descriptif** : un fichier texte par mix décrit chaque phase et ses events `*mm:ss*` ; l'outil le relit à chaque modification.
-- **Vue Cinematic** (version YouTube du dôme) : le dôme sur un fond animé (Space-Opéra, Volcan et lave, Fond marin, Forêt, Géode, Glitch, Glacier, Jour venteux, Ruissellements, Roche…, ou « Automatique » : chaque passage prend le fond qui correspond à la couleur du dôme, avec ses effets par défaut), avec halos, glints, vagues sur les kicks, logo, titre du mix, noms des morceaux (« Artistes et morceaux ») et une barre de lecture aux couleurs du mix tout en bas de l'image. Le panneau de réglages (fond, effets du fond avec une infobulle qui dit en fonction de quoi chaque effet varie, FX Dome, FX globaux, Nomenclature, format, enregistrement) est dans le volet de droite ; la timeline habituelle est remplacée par une barre de lecture ; **F11** = aperçu en plein écran, où toute l'interface s'efface après 4 s sans mouvement de souris. **Record** enregistre le mix (ou l'intervalle choisi) en MP4 Full HD ou 4K à 60 images par seconde, son AAC 320 kbps (ou un fichier WAV / FLAC choisi avec « Select better audio quality »), image par image, en arrière-plan (les vues 2D et 3D restent utilisables) ; ffmpeg est requis. Aucune IA n'est utilisée à l'enregistrement.
-- **Mode par défaut** : un mix dont aucune phase n'a d'effet (pas encore décrit) montre un dôme de couleur uniforme qui parcourt la roue chromatique du début à la fin, avec une pulsation douce sur le rythme ; la barre de séquences montre le même dégradé.
-- **Analyse du son en arrière-plan** : « Select Audio files » lance l'analyse puis se ferme ; une barre de progression remplace la barre de séquences de la timeline, un clic dessus ouvre le journal, et une fenêtre annonce la fin.
-- **Notes de version** : `dome-preview/release-notes-next.md` (local) contient les nouveautés de la prochaine version ; la fenêtre « publish tool version » la pré-remplit.
-- **Repères d'avertissement** : un badge jaune **IA** signale ce qui envoie un prompt à une IA (donc dépense des tokens) ; il reste toujours affiché, et les boutons correspondants sont grisés tant qu'aucune IA n'est connectée (un clic propose de la connecter). Un badge orange **clé à molette** signale un outil à installer (ffmpeg, Git, outils d'analyse du son) : un clic propose l'installation, avec confirmation de la commande exacte, et le badge disparaît quand l'outil est présent.
+Le détail de chaque bouton est dans son infobulle ; voici les grandes étapes.
+
+1. **Voir le dôme** : vue 2D (la référence), vue 3D, et **GéoLists** pour sélectionner des formes.
+2. **Écrire le scénario** : le mix est découpé en phases (fichier texte « descriptif »), chacune avec des effets continus et des **events** posés sur la timeline, choisis dans l'**Event Bank**.
+3. **Habiller pour la vidéo** : la **vue Cinematic** met le dôme sur un fond animé et enregistre le mix en MP4 (Full HD ou 4K, ffmpeg requis).
+4. **Spatialiser le son** : voir ci-dessous.
+5. **Partager** : les phases se publient et se récupèrent entre collaborateurs.
+
+Un badge **IA** signale ce qui dépense des tokens, un badge **clé à molette** un outil à installer.
+
+## Ambisonie (son dans le dôme)
+
+L'onglet **AMBISONIE** produit un fichier ambisonique (ambiX) à partir du mix ; le décodage vers les enceintes se fait hors de l'outil.
+
+1. **Créer Ambisonie…** : choisir les sons (leur somme doit redonner le mix, pas deux fois le même), et pour chacun **répartition auto** (tout autour), **placement manuel** ou **stems** (séparer d'abord une musique).
+2. Choisir les sorties (écrire l’audio, guide visuel, stems), puis **Créer**.
+3. Dans l'onglet : écouter et voir chaque son (**Visualiser ambisonie**), déplacer les sons placés sur la vue 2D.
+4. **Écrire l'ambisonie finale…** : enregistre le fichier à l'endroit de ton choix.
 
 ## Mettre à jour l'outil
 
@@ -115,25 +121,15 @@ ANIMADOME/
 
 ## Analyse du son (facultatif)
 
-La fenêtre **Select Audio files** peut lancer l'analyse : sur le fichier A seul, ou sur les pistes B si tu en fournis (bruitages, musique, écho… de même durée que A). Si les outils ci-dessous ne sont pas installés, l'outil le dit et liste ce qui manque ; le fichier A reste lisible. La progression s'affiche dans la fenêtre.
-
-Ce que fait l'analyse (`dome-preview/tools/run-analysis.ps1`) :
-- **Énergie par bandes** de l'audio à lire (`features.js`).
-- **Départs de sons de chaque piste** en 44,1 kHz (pas d'environ 6 ms, méthode « superflux » de librosa) avec niveau, brillance, graves et aigus (`analysis2.js`, local).
-- **Batterie** de la piste musique (celle dont le nom contient « music », sinon la plus forte ; sans pistes, l'audio A) : séparée par Demucs `htdemucs_ft`, puis découpée par drumsep en kick, caisse claire, toms, hi-hat, ride et crash. Ce sont les **kicks** et **frappes** qui pilotent les animations (`beats.js`, `stems.js`).
-- **Temps et premiers temps** par [beat_this](https://github.com/CPJKU/beat_this).
-- **Stems** de la même piste : basse, voix, aigus, notes de synthé, rugosité (`stems.js`).
-- **Bilan par phase** (`analysis2.report.md`) : niveau, densité de sons, ruptures sonores, tempo, à relire avec le descriptif.
-Les copies de pistes envoyées sont supprimées une fois l'analyse terminée (seuls l'audio à lire et les fichiers d'analyse restent).
-
-Pour utiliser l'analyse, il faut Python 3.11, ffmpeg et, dans un environnement `audio-analysis\venv` :
+**Select Audio files** peut analyser le mix (ou des pistes séparées) pour caler les animations sur les kicks, les frappes, les temps et les stems. Les mix déjà analysés n'en ont pas besoin. Il faut Python 3.11, ffmpeg et, dans `audio-analysis\venv` :
 
 ```
 python -m venv audio-analysis\venv
 audio-analysis\venv\Scripts\pip install numpy scipy scikit-learn librosa soundfile torch torchaudio demucs beat-this mdxnet-infer
 ```
 
-PyTorch avec CUDA est conseillé (sur une GTX 1080, un mix de 50 minutes prend environ 25 minutes). Les modèles (Demucs, drumsep, beat_this) se téléchargent au premier lancement. Ces outils ne sont **pas** embarqués dans le dépôt (plusieurs Go). Les fichiers d'analyse **déjà calculés** d'un mix sont dans le dépôt des mix : pour utiliser un mix existant, ils ne sont pas nécessaires.
+PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080). Les modèles se téléchargent au premier lancement.
+
 ## Licence et crédits
 
 Code sous licence [MIT](LICENSE). Les mix, leur audio et leurs droits appartiennent à leurs auteurs ; l'audio n'est jamais publié dans ces dépôts.

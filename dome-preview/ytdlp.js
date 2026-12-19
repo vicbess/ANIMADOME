@@ -13,7 +13,7 @@
   const tab=document.createElement('button'); tab.className='tab'; tab.id='tabYt'; tab.textContent='DL YOUTUBE'; tab.title='Télécharger l’audio d’une vidéo ou d’une playlist (YouTube et autres) dans sa meilleure qualité'; tabs.appendChild(tab);
   const win=document.createElement('div'); win.id='ytWin'; side.appendChild(win);
   const wrench='<span class="toolWarn" data-tool="ytdlp" title="Nécessite yt-dlp (et ffmpeg). Clic : proposition d’installation." style="position:absolute;right:-6px;top:-6px;margin:0"></span>';
-  win.innerHTML='<div class="yt-intro">Télécharge le <b>son</b> d’une vidéo ou d’une playlist YouTube dans sa meilleure qualité. Colle son adresse : une adresse de playlist télécharge toute la playlist, une adresse de vidéo seulement cette vidéo.</div>'
+  win.innerHTML='<div class="tab-intro">Télécharge le <b>son</b> d’une vidéo ou d’une playlist YouTube dans sa meilleure qualité. Colle son adresse : une adresse de playlist télécharge toute la playlist, une adresse de vidéo seulement cette vidéo.</div>'
     +'<div class="yt-h">1 · Adresse</div>'
     +'<div class="yt-r"><input type="url" id="ytUrl" class="yt-w" placeholder="https://…" spellcheck="false"></div>'
     +'<div class="yt-r"><button class="chip" id="ytCheck" data-tool="ytdlp" data-grey="1">Vérifier la qualité'+wrench+'</button></div>'

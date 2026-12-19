@@ -46,6 +46,9 @@ foreach ($raw in $lines) {
   else { $cur.text = ($cur.text + ' ' + $line.Trim()).Trim() }
 }
 $dur = if ($phases.Count) { ($phases | ForEach-Object { $_.end } | Measure-Object -Maximum).Maximum } else { 0 }
+# durée réelle du son : si l'analyse (analysis2.js, à côté du .json) est plus longue que la dernière phase, elle fait foi (le .txt ne porte pas la durée)
+$ana = Join-Path (Split-Path -Parent $Out) 'analysis2.js'
+if (Test-Path -LiteralPath $ana) { $hd = [System.IO.File]::ReadAllText($ana).Substring(0, 400); if ($hd -match '"dur":([0-9.]+)') { $ad = [int][math]::Ceiling([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture)); if ($ad -gt $dur) { $dur = $ad } } }
 foreach ($ph in $phases) { $ph.sub = @($ph.sub.ToArray()) }
 $evSorted = @($events.ToArray() | Sort-Object -Property t)
 $obj = [pscustomobject]@{ duration = $dur; phases = @($phases.ToArray()); events = $evSorted; chapters = @($chapters.ToArray()); deleted = @($deleted.ToArray()) }

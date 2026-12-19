@@ -1,7 +1,4 @@
 @echo off
-rem ANIMADOME : lance le serveur local (fenetre reduite) puis ouvre la page dans le navigateur par defaut.
-rem Pour arreter le serveur, fermer la fenetre "ANIMADOME serveur" de la barre des taches.
-cd /d "%~dp0dome-preview"
-start "ANIMADOME serveur" /min powershell -ExecutionPolicy Bypass -File "%~dp0dome-preview\serve.ps1" -Port 8765
-timeout /t 3 /nobreak >nul
-start "" http://localhost:8765/show.html
+rem ANIMADOME : (re)lance le serveur local puis ouvre la page dans Chrome.
+rem Le serveur s arrete tout seul quand la derniere page Animadome est fermee. Relancer ce raccourci = redemarrage propre.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0dome-preview\launch.ps1" -Port 8765

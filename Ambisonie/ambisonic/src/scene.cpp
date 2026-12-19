@@ -166,10 +166,16 @@ Keyframe keyframe(const Json& v, const std::string& ctx) {
         k.t = number(v.arr[0], ctx + "t");
         k.az = number(v.arr[1], ctx + "az");
         if (v.arr.size() > 2) k.el = number(v.arr[2], ctx + "el");
+        if (v.arr.size() > 3) k.width = number(v.arr[3], ctx + "width");
+        if (v.arr.size() > 4) k.sym = number(v.arr[4], ctx + "sym");
+        if (v.arr.size() > 5) k.vol = number(v.arr[5], ctx + "vol");
     } else if (v.type == Json::Type::kObject) {
         k.t = opt_number(v, "t", ctx).value_or(0.0);
         k.az = opt_number(v, "az", ctx).value_or(0.0);
         k.el = opt_number(v, "el", ctx).value_or(0.0);
+        k.width = opt_number(v, "width", ctx).value_or(-1.0);
+        k.sym = opt_number(v, "sym", ctx).value_or(0.0);
+        k.vol = opt_number(v, "vol", ctx).value_or(-1.0);
     } else {
         throw std::runtime_error(ctx + "a keyframe must be [t, az, el] or {t, az, el}");
     }
@@ -265,6 +271,9 @@ Keyframe position_at(const std::vector<Keyframe>& path, double t) {
     k.t = t;
     k.az = lo->az + a * (hi->az - lo->az);
     k.el = lo->el + a * (hi->el - lo->el);
+    k.width = (lo->width < 0.0 || hi->width < 0.0) ? lo->width : lo->width + a * (hi->width - lo->width);
+    k.sym = lo->sym + a * (hi->sym - lo->sym);
+    k.vol = (lo->vol < 0.0 || hi->vol < 0.0) ? lo->vol : lo->vol + a * (hi->vol - lo->vol);
     return k;
 }
 

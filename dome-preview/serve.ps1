@@ -19,6 +19,17 @@ public static class Srv {
     th.IsBackground = true; th.Start();
   }
   static readonly object Lock = new object();
+  // fenêtres de navigateur connectées (id -> dernier signe de vie, ms) : le serveur s'arrête quand la dernière est fermée
+  static readonly Dictionary<string, long> _wins = new Dictionary<string, long>(); static bool _winSeen = false; static long _lastGone = 0;
+  static long NowMs() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
+  static bool Busy() { try { return (_an != null && !_an.HasExited) || (_yt != null && !_yt.HasExited) || (_rec != null && !_rec.HasExited) || (_ti != null && !_ti.HasExited) || _aiOn; } catch (Exception) { return false; } }
+  public static bool ShouldQuit() {
+    lock (_wins) {
+      long now = NowMs(); var old = new List<string>(); foreach (var kv in _wins) if (now - kv.Value > 600000) old.Add(kv.Key);   // onglet figé ou planté : oublié au bout de 10 min
+      foreach (var k in old) { _wins.Remove(k); _lastGone = now; }
+      return _winSeen && _wins.Count == 0 && now - _lastGone > 6000 && !Busy();   // 6 s de grâce : un rechargement de page ne ferme pas le serveur ; jamais pendant une analyse, un rendu ou un téléchargement
+    }
+  }
   static string MixFile(string root, string dir, string name) {
     dir = (dir ?? "").Replace("/", "\\").Trim(); if (dir == "" || dir == ".") dir = "";
     string full = Path.GetFullPath(Path.Combine(Path.Combine(root, dir), Path.GetFileName(name ?? "")));
@@ -31,7 +42,7 @@ public static class Srv {
     if (parts.Length < 3) return "bad request";
     int startSec; if (!int.TryParse(parts[0].Trim(), out startSec)) return "bad start";
     string kind = parts[1].Trim(); string text = parts[2];
-    if (kind != "tech" && kind != "desc" && kind != "son") return "bad kind";
+    if (kind != "tech" && kind != "desc" && kind != "son" && kind != "title") return "bad kind";
     lock (Lock) {
       string tn = Path.GetFileName(txt ?? ""); if (!tn.StartsWith("descriptif-") || !tn.EndsWith(".txt")) return "fichier refusé";
       string path = MixFile(root, dir, tn);
@@ -40,6 +51,12 @@ public static class Srv {
       int h = -1;
       for (int i = 0; i < lines.Count; i++) { var m = hdr.Match(lines[i]); if (m.Success && int.Parse(m.Groups[1].Value) * 60 + int.Parse(m.Groups[2].Value) == startSec) { h = i; break; } }
       if (h < 0) return "phase introuvable";
+      if (kind == "title") {   // sous-titre de la phase : texte de la ligne d'en-tête, après [début => fin] et un éventuel {numéro}
+        var tm = Regex.Match(lines[h], @"^(\[\d{1,2}:\d{2}\s*=>\s*\d{1,2}:\d{2}\]\s*)(\{[0-9]+(?:[a-z][0-9]*)*\}\s*)?(.*)$");
+        string nt = text.Replace("\n", " ").Trim(); if (!tm.Success) return "en-tête illisible"; if (nt.Length == 0) return "titre vide";
+        lines[h] = tm.Groups[1].Value + tm.Groups[2].Value + nt;
+        File.Copy(path, Path.ChangeExtension(path, ".bak.txt"), true); File.WriteAllLines(path, lines, new UTF8Encoding(false)); return "ok";
+      }
       int e = h + 1;
       while (e < lines.Count && !hdr.IsMatch(lines[e]) && !Regex.IsMatch(lines[e], @"^=+\s*$") && !lines[e].StartsWith("Questions") && !lines[e].StartsWith("**CHAPITRE") && !Regex.IsMatch(lines[e], @"PARTIR D.ICI")) e++;
       // classe chaque ligne : sub / event / blank / tech / son / desc
@@ -698,6 +715,8 @@ public static class Srv {
   static void Handle(HttpListenerContext c, string root) {
     try {
       string ap = c.Request.Url.AbsolutePath;
+      if (ap == "/api/ping" || ap == "/api/bye") { string wid = c.Request.QueryString["w"] ?? ""; if (Regex.IsMatch(wid, @"^[A-Za-z0-9]{4,40}$")) { lock (_wins) { if (ap == "/api/ping") { _wins[wid] = NowMs(); _winSeen = true; } else if (_wins.Remove(wid)) _lastGone = NowMs(); } } byte[] pb = Encoding.UTF8.GetBytes("ok"); c.Response.ContentType = "text/plain"; c.Response.OutputStream.Write(pb, 0, pb.Length); c.Response.Close(); return; }
+      if (ap == "/api/quit") { string qr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO" : "ok"; byte[] qb = Encoding.UTF8.GetBytes(qr); c.Response.OutputStream.Write(qb, 0, qb.Length); c.Response.Close(); if (qr == "ok") { new Thread(() => { Thread.Sleep(300); Environment.Exit(0); }).Start(); } return; }
       if (ap == "/api/ai-status") { bool aiAlive = _aiOn; try { string hb = Path.Combine(root, ".ai-alive"); if (!aiAlive && File.Exists(hb)) aiAlive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hb)).TotalSeconds < 90; } catch (Exception) { } byte[] aib = Encoding.UTF8.GetBytes(aiAlive ? "1" : "0"); c.Response.ContentType = "text/plain"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = aib.Length; c.Response.OutputStream.Write(aib, 0, aib.Length); c.Response.Close(); return; }   // une IA est « branchée » tant que le veilleur watch-requests.ps1 a donné signe de vie (fichier .ai-alive) il y a moins de 90 s
       if (ap == "/api/tools-status" || ap == "/api/tool-install" || ap == "/api/tool-install-status") { string tr = c.Request.Headers["X-Animadome"] != "1" ? "KO requête refusée" : ap == "/api/tools-status" ? ToolsStatus(root) : ap == "/api/tool-install" ? (c.Request.HttpMethod == "POST" ? ToolInstall(root, c.Request.QueryString["tool"]) : "KO POST requis") : ToolInstallStatus(); byte[] tb = Encoding.UTF8.GetBytes(tr); c.Response.ContentType = (tr.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = tb.Length; c.Response.OutputStream.Write(tb, 0, tb.Length); c.Response.Close(); return; }
       if (ap.StartsWith("/api/rec-")) { string rr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : RecHandle(c, ap, root); byte[] rrb = Encoding.UTF8.GetBytes(rr); c.Response.ContentType = (ap == "/api/rec-status" ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.ContentLength64 = rrb.Length; c.Response.OutputStream.Write(rrb, 0, rrb.Length); c.Response.Close(); return; }
@@ -775,5 +794,6 @@ while ($true) {
       if ($last[$mx.slug] -ne $m) { Start-Sleep -Milliseconds 300; & $parser -In $txt -Out (Join-Path $dir 'descriptif.json') | Out-Host; $last[$mx.slug] = $m }
     }
   } catch { Write-Host "Parse : $($_.Exception.Message)" }
+  if ([Srv]::ShouldQuit()) { Write-Host 'Plus aucune page Animadôme ouverte : arrêt du serveur.'; break }
   Start-Sleep -Seconds 1
 }
