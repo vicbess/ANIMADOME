@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.9.2 — 2026-12-20
+
+- Cinq nouveaux events dans la banque, dessinés avec les barres du dôme : Craquement, Regard, Goutte, Dominos, Migration.
+- Corrigé : les réglages propres d'un event de la banque (couleurs, place, taille) sont maintenant publiés avec les phases.
+
 ## v2.9.1 — 2026-12-20
 
 - Stems enregistrés en FLAC 24 bits au lieu du WAV : même son, environ moitié moins de place ; les anciens stems WAV restent lisibles.
