@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.9.1 — 2026-12-20
+
+- Stems enregistrés en FLAC 24 bits au lieu du WAV : même son, environ moitié moins de place ; les anciens stems WAV restent lisibles.
+
 ## v2.9.0 — 2026-12-20
 
 - Analyse : `tools/reanalyse-passage.py` refait l'analyse d'un seul passage quand l'audio est remplacé par une version de même durée ; le reste de l'analyse ne change pas.
