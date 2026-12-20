@@ -48,8 +48,9 @@ function To-Rel($p) {
 }
 function To-Full($p) {
   $w = ([string]$p).Replace('/', '\')
-  if ([IO.Path]::IsPathRooted($w)) { return $w }
-  return Join-Path $mixDir $w
+  if (-not [IO.Path]::IsPathRooted($w)) { $w = Join-Path $mixDir $w }
+  if ($w -match '\.wav$' -and -not (Test-Path -LiteralPath $w)) { $f = [IO.Path]::ChangeExtension($w, '.flac'); if (Test-Path -LiteralPath $f) { return $f } }   # son converti en FLAC depuis (réglages plus anciens)
+  return $w
 }
 # copie d'écoute légère (MP3) d'un son converti : l'onglet Ambisonie lit chaque son à part pour pouvoir le couper
 function Listen-Rel($file) {
@@ -102,7 +103,12 @@ function Start-Job2($type, $job) {
   [Console]::Out.Write('OK')
 }
 
-function Get-Saved { $t = Read-Text (Join-Path $ambi 'reglages.json'); if ($t) { return $t | ConvertFrom-Json }; return $null }
+function Get-Saved {
+  $t = Read-Text (Join-Path $ambi 'reglages.json'); if (-not $t) { return $null }
+  $s = $t | ConvertFrom-Json
+  foreach ($tr in @($s.tracks)) { if ($tr.path -match '\.wav$') { $tr.path = To-Rel (To-Full $tr.path) } }
+  return $s
+}
 function Get-Sources($saved) {
   $mj = Read-Text (Join-Path $mixDir 'mix.json') | ConvertFrom-Json
   $sources = @()
@@ -110,7 +116,7 @@ function Get-Sources($saved) {
     if (Test-Path -LiteralPath $d) { Get-ChildItem -LiteralPath $d -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'pistes' } }
   }
   $stems = Join-Path $ambi 'stems'
-  if (Test-Path -LiteralPath $stems) { Get-ChildItem -LiteralPath $stems -Recurse -File -Filter *.wav | ForEach-Object { $sources += Source-Info $_.FullName 'stems' } }
+  if (Test-Path -LiteralPath $stems) { Get-ChildItem -LiteralPath $stems -Recurse -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'stems' } }
   if ($mj.audio) { $sources += Source-Info $mj.audio 'mix' }
   if ($saved) {   # fichiers ajoutés à la main : gardés dans la liste
     $known = @($sources | ForEach-Object { $_.path })
@@ -136,7 +142,7 @@ function Start-Encode($u, $finalPath = '') {
     elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
     elseif ($mkStems -and $tr.mode -eq 'stems') {
       $d = Join-Path (Join-Path $ambi 'stems') ([IO.Path]::GetFileNameWithoutExtension($full))
-      if (@(Get-ChildItem -LiteralPath $d -Filter *.wav -ErrorAction SilentlyContinue).Count -lt 4) { $separate += $full }
+      if (@(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $audioExt -contains $_.Extension.ToLower() }).Count -lt 4) { $separate += $full }
     }
     $list += $e
   }
@@ -282,8 +288,9 @@ if ($Do -eq 'run') {
         New-Item -ItemType Directory -Force $dest | Out-Null
         foreach ($s in $stemFiles) {
           Log ('ETAPE écriture de ' + $s.Name)
-          & $ff -hide_banner -nostdin -loglevel error -y -i $s.FullName -ar $rate -c:a pcm_s24le -rf64 auto (Join-Path $dest $s.Name) 2>&1 | ForEach-Object { Log "$_" }
+          & $ff -hide_banner -nostdin -loglevel error -y -i $s.FullName -ar $rate -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -compression_level 8 (Join-Path $dest ($s.BaseName + '.flac')) 2>&1 | ForEach-Object { Log "$_" }
           if ($LASTEXITCODE -ne 0) { throw ('écriture de ' + $s.Name + ' impossible') }
+          Remove-Item -LiteralPath (Join-Path $dest $s.Name) -Force -ErrorAction SilentlyContinue   # ancienne version WAV du même stem
         }
       } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
       return $dest
@@ -299,7 +306,7 @@ if ($Do -eq 'run') {
       foreach ($src in $sources) {
         $dir = Split-Stems $src
         $tracks = @(foreach ($t in $tracks) {
-          if ($t.file -eq $src) { Get-ChildItem -LiteralPath $dir -File -Filter *.wav | ForEach-Object { [pscustomobject]@{ file = $_.FullName; gain = $t.gain } } } else { $t } })
+          if ($t.file -eq $src) { Get-ChildItem -LiteralPath $dir -File -Filter *.flac | ForEach-Object { [pscustomobject]@{ file = $_.FullName; gain = $t.gain } } } else { $t } })
       }
       $sc.tracks = $tracks
       Write-Text (Join-Path $ambi 'scene-job.json') (ConvertTo-Json $sc -Depth 8)

@@ -5,7 +5,7 @@
 import sys, os, json
 import numpy as np, soundfile as sf
 
-OU = {'guitar': ('6s', '', 'guitare.wav'), 'piano': ('6s', '', 'piano.wav'), 'wind': ('wind', '-vents', 'vents.wav'), 'reverb': ('reverb', '-reverb', 'reverb.wav')}
+OU = {'guitar': ('6s', '', 'guitare.flac'), 'piano': ('6s', '', 'piano.flac'), 'wind': ('wind', '-vents', 'vents.flac'), 'reverb': ('reverb', '-reverb', 'reverb.flac')}
 
 def niveau(chemin):   # même mesure que analyze-stems.py : RMS du mono par pas de 0,1 s, en dB
     out = []
@@ -22,6 +22,7 @@ def main():
     types = a[a.index('--types') + 1].split(',') if '--types' in a else ['6s', 'wind', 'reverb']
     for k, (ty, suf, fic) in OU.items():
         f = os.path.join(ext[0] if ext else os.path.join(mix, 'ambisonie', 'stems'), piste + suf, fic)
+        if not os.path.exists(f): f = f[:-5] + '.wav'   # stems gardés avant le passage au FLAC
         if ty not in types or not os.path.exists(f): continue
         v = niveau(f)
         if ext:

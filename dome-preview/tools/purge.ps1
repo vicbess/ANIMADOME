@@ -20,7 +20,7 @@ function Get-Candidates {
   $c = @()
   # pistes de tracks/ que les réglages d'ambisonie ne citent pas
   $td = Join-Path $mixDir 'tracks'; $reg0 = ''; $rf0 = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf0) { $reg0 = [IO.File]::ReadAllText($rf0, $utf8) }
-  if (-not $busy -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name)) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
+  if (-not $busy -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name) -or $reg0.Contains($f.BaseName + '.')) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
   # jeux de stems d'ambisonie anciens : on garde le plus récent et ceux que les réglages citent encore
   $sd = Join-Path $mixDir 'ambisonie\stems'
   if (-not $busy -and (Test-Path -LiteralPath $sd)) {

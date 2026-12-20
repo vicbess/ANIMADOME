@@ -75,7 +75,8 @@ def main():
             k = NOMS.get(os.path.splitext(os.path.basename(f))[0]); F.update({k: [f]} if k and bon(f) else {})
     if os.path.isdir(amb):   # stems gardés pour l'ambisonie : la piste la plus récente qui dure autant que le mix
         R = {}
-        for f in glob.glob(os.path.join(glob.escape(amb), '*', '*.wav')):
+        for f in glob.glob(os.path.join(glob.escape(amb), '*', '*.*')):
+            if not f.lower().endswith(('.wav', '.flac')): continue
             d = os.path.basename(os.path.dirname(f)); r = d[:-6] if d.endswith('-vents') else d[:-7] if d.endswith('-reverb') else d; R.setdefault(r, []).append(f)
         R = {r: fs for r, fs in R.items() if (not piste or r == piste) and bon(fs[0])}
         if R:

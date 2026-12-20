@@ -3,7 +3,7 @@
 #   drone: force du bourdon grave harmonique (didgeridoo), ins : force des insectes (aigus continus)
 #   calls: chants d'oiseaux [début, durée, hauteur de départ, hauteur d'arrivée (0..1, 1,8 à 9 kHz), force]
 #   wpitch / wamp : la même mélodie suivie sur le seul stem Vents (0 = pas d'instrument à vent) ; la page la préfère là où elle existe
-#   python voix.py <dossier_mix> [--vents <vents.wav>]      (avec audio-analysis\venv ; sans --vents : dernier stem Vents gardé dans ambisonie\stems)
+#   python voix.py <dossier_mix> [--vents <vents.flac>]      (avec audio-analysis\venv ; sans --vents : dernier stem Vents gardé dans ambisonie\stems)
 import sys, os, json, subprocess, glob
 import numpy as np
 from scipy.ndimage import median_filter, gaussian_filter1d
@@ -48,7 +48,7 @@ loc = gaussian_filter1d(amp, 50 * 20); amp = np.clip(amp / np.maximum(np.percent
 argv = sys.argv[2:]; fv = ''
 if '--vents' in argv: i = argv.index('--vents'); fv = argv[i + 1]; del argv[i:i + 2]
 else:
-    c = [f for f in glob.glob(os.path.join(glob.escape(mix), 'ambisonie', 'stems', '*-vents', 'vents.wav'))]; fv = max(c, key=os.path.getmtime) if c else ''
+    c = [f for f in glob.glob(os.path.join(glob.escape(mix), 'ambisonie', 'stems', '*-vents', 'vents.*')) if f.lower().endswith(('.wav', '.flac'))]; fv = max(c, key=os.path.getmtime) if c else ''
 wp = wa = None
 if fv:
     yv = lire(fv)
