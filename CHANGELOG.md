@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.9.0 — 2026-12-20
+
+- Analyse : `tools/reanalyse-passage.py` refait l'analyse d'un seul passage quand l'audio est remplacé par une version de même durée ; le reste de l'analyse ne change pas.
+- Timeline : les cases « Stems » correspondent aux stems réellement disponibles du mix (guitare, piano, vents et réverb compris quand ils ont été séparés) ; sans stem, le bouton disparaît. La barre passe à la ligne au lieu d'être coupée.
+- Ambisonie : « Visualiser ambisonie » masqué tant que la carte n'est pas calculée ; Select Audio files : case « Créer l'ambisonie une fois l'analyse terminée ».
+- Analyse : la direction gauche / droite de chaque son est mesurée ; sans ambisonie, le bouton devient « Visualiser stéréo » (gauche à l'ouest, droite à l'est, vue 2D).
+- Purge : bouton « Purger les fichiers inutilisés » (à côté de Select Audio files) : aperçu puis corbeille Windows, limité au dossier du mix. Barre d'analyse : progression de la séparation de batterie (étape 2) au lieu d'un palier fixe à 34 %.
+- Animations placées par le son : avec le réglage `son`, un effet naît du côté d'où vient son instrument (sa place dans AMBISONIE, sinon sa stéréo) ; « Créer l'anim de la phase » indique la source utilisée, et les fiches de phase listent les stems présents et leur direction.
+- Analyse : si l'audio à lire est décalé par rapport aux audios analysés (MP3 exporté avec un silence de 47 ms au début, par exemple), il est recalé automatiquement, sans réencodage quand c'est possible ; la fenêtre de fin indique « Synchro : … ».
+- Nouveaux effets dans la banque, dessinés avec les barres du dôme : Magma, Lézardes, Nimbe, Filantes, Océane, Chenaux, Embruns, Veines, Saccade, Infra, Ouh, Claves, Sève, Peaux, Vertige, Bricole, Infini, Orgue, Clarines.
+- Description d'une phase : le texte ne reste plus en rouge quand l'assistant a fait l'animation sans passer par le bouton « Créer l'anim de la phase » ; il redevient rouge si tu le modifies ensuite.
+- « Créer l'anim de la phase » : l'IA reçoit les règles de l'auteur, la fiche sonore et des images de la phase ; elle voit le résultat en images et se corrige jusqu'à trois fois. Les fichiers sont sauvegardés avant, et l'état d'avant revient si la page ne s'affiche plus.
+- « Clean anim/transitions de phase » : règles claires (quoi chercher, transitions, quoi ne jamais toucher), problèmes constatés sur des images et des mesures, corrections contrôlées de la même façon ; « Rien à corriger » quand tout va bien.
+
 ## v2.8.0 — 2026-12-19
 
 - Descriptif : « Éditer la description » enregistre le texte sans jamais lancer d'animation ; la phase passe en rouge avec la note « L'anim ne prend pas encore les modifs suivantes » jusqu'au clic sur « Créer l'anim de la phase » (animations de base ou events, avec précisions). Le sous-titre de la phase (contexte général) est éditable. Se promener dans la timeline pendant l'édition ne valide plus le texte.
