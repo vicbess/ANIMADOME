@@ -229,7 +229,7 @@ g. Répondre avec la liste du b, et dire ce qui n'a pas pu être vérifié à l'
 **Voir le résultat** : l'IA de la page reçoit du serveur les planches et les mesures, avant puis après chaque écriture, et corrige jusqu'à ce que tout soit juste. Une IA extérieure fait la même boucle elle-même : `tools/controle.ps1 -Mix <mix> -Phase mm:ss -Nom avant`, puis `build.ps1` et `-Nom apres-1`, etc. ; ouvrir les images, corriger, puis `tools/anim-a-jour.py`.
 **Contrôler** : planche d'images (`tools/planche.js`) où l'on retrouve l'histoire sans lire le texte, puis la vraie vue du dôme (la planche paraît plus claire), puis l'avant / après jugé par l'auteur, phase par phase pour Pyrobeats.
 Un look par mix reste la règle : reprendre la méthode, pas les effets. Pièges : `t0` et `n` sont réservés dans les réglages d'un effet (fondu des events, nom de l'effet) ; un nom déjà présent dans `FX` écrase l'ancien ; `recent()` rend la frappe la plus récente en premier.
-Outils du template : `svG()` (graphe du dôme), `svPoly` (contour d'un nœud), `svSpot` (nœud d'une frappe, côté du son), `vcWalk` (chemin de barres), `vcPick` (choix stable des frappes), `vcStep` (temps qui avance par crans), `svNiv` / `svLv` (niveau et départs d'un stem), `vcCoast` (côte lave / mer).
+Outils du template : `svG()` (graphe du dôme), `svPoly` (contour d'un nœud), `svSpot` (nœud d'une frappe, côté du son), `vcWalk` (chemin de barres), `vcPick` (choix stable des frappes), `vcStep` (temps qui avance par crans), `svNiv` / `svLv` (niveau et départs d'un stem), `vcCoast` (côte lave / mer), `evAge` (âge et fondu d'un event), `evTh` (son angle), `evEyes` (paires d'yeux). Moments vides : `tools/mesure-vide.js`.
 
 | Son ou image | Sylvasonic | Pyrobeats |
 |---|---|---|
