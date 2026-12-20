@@ -22,7 +22,7 @@ L'outil tourne dans le navigateur (HTML + JavaScript, rien à installer côté p
    ```
    Il vérifie Git et ta clé GitHub, **récupère les mix** dans `dome-preview/mixes`, règle l'identité utilisée pour tes publications et te dit où placer l'audio.
 4. **Ajouter l'audio** du mix avec le bouton **Select Audio files** (sous le sélecteur de mix) : **A** = le fichier à lire (obligatoire, copié à la bonne place dans le dossier du mix), **B** = des pistes séparées de bonne qualité à analyser (facultatif, même durée que A). Les fichiers audio ne sont jamais sur GitHub : les collaborateurs se les échangent directement. Tu peux aussi les déposer à la main à l'endroit indiqué par `setup.ps1`.
-5. Lancer `RUN_ANIMADOME.bat` (à la racine du projet : démarre le serveur dans une fenêtre réduite puis ouvre la page ; l'icône `dome-preview/assets/animadome-b.ico` sert pour un raccourci sur le bureau) ou `dome-preview/lancer-apercu.bat` (ou `powershell -ExecutionPolicy Bypass -File dome-preview/serve.ps1`) puis ouvrir <http://localhost:8765/show.html>. Garder la fenêtre du serveur ouverte.
+5. Lancer `RUN_ANIMADOME.bat` (à la racine du projet : démarre le serveur dans une fenêtre réduite puis ouvre la page ; l'icône `dome-preview/assets/animadome-b.ico` sert pour un raccourci sur le bureau) ou `dome-preview/lancer-apercu.bat` (ou `powershell -ExecutionPolicy Bypass -File dome-preview/serve.ps1`) puis ouvrir <http://localhost:8765/show.html>. Le serveur s'arrête tout seul quand la dernière page est fermée (jamais pendant une analyse, un rendu ou un téléchargement).
 
 ### Accès en écriture (pour publier)
 Lire et utiliser l'outil ne demande aucun compte. **Publier** (une version de l'outil ou des phases d'un mix) demande :
@@ -35,12 +35,13 @@ Lire et utiliser l'outil ne demande aucun compte. **Publier** (une version de l'
 Le détail de chaque bouton est dans son infobulle ; voici les grandes étapes.
 
 1. **Voir le dôme** : vue 2D (la référence), vue 3D, et **GéoLists** pour sélectionner des formes.
-2. **Écrire le scénario** : le mix est découpé en phases (fichier texte « descriptif »), chacune avec des effets continus et des **events** posés sur la timeline, choisis dans l'**Event Bank**.
-3. **Habiller pour la vidéo** : la **vue Cinematic** met le dôme sur un fond animé et enregistre le mix en MP4 (Full HD ou 4K, ffmpeg requis).
-4. **Spatialiser le son** : voir ci-dessous.
-5. **Partager** : les phases se publient et se récupèrent entre collaborateurs.
+2. **Écrire le scénario** : le mix est découpé en phases (fichier texte « descriptif »), chacune avec des effets continus et des **events** posés sur la timeline, choisis dans l'**Event Bank**. **Éditer la description** change le texte d'une phase ; il reste en rouge tant que l'animation ne le suit pas.
+3. **Se faire aider par l'IA** (facultatif) : **Créer l'anim de la phase** anime une phase d'après son texte et le son, **Clean anim/transitions de phase** cherche et corrige les défauts et les passages abrupts.
+4. **Habiller pour la vidéo** : la **vue Cinematic** met le dôme sur un fond animé et enregistre le mix en MP4 (Full HD ou 4K, ffmpeg requis).
+5. **Spatialiser le son** : voir ci-dessous.
+6. **Partager** : les phases se publient et se récupèrent entre collaborateurs.
 
-Un badge **IA** signale ce qui dépense des tokens, un badge **clé à molette** un outil à installer.
+Un badge **IA** signale ce qui dépense des tokens, un badge **clé à molette** un outil à installer. **Purger les fichiers inutilisés** (à côté de **Select Audio files**) montre ce qui ne sert plus dans le dossier du mix, puis l'envoie à la corbeille Windows.
 
 ## Ambisonie (son dans le dôme)
 
@@ -50,6 +51,8 @@ L'onglet **AMBISONIE** produit un fichier ambisonique (ambiX) à partir du mix ;
 2. Choisir les sorties (écrire l’audio, guide visuel, stems), puis **Créer**.
 3. Dans l'onglet : écouter et voir chaque son (**Visualiser ambisonie**), déplacer les sons placés sur la vue 2D.
 4. **Écrire l'ambisonie finale…** : enregistre le fichier à l'endroit de ton choix.
+
+Les stems sont gardés en FLAC 24 bits (sans perte) dans le dossier du mix. Sans ambisonie, le bouton devient **Visualiser stéréo** : gauche à l'ouest, droite à l'est. Certaines animations naissent du côté d'où vient leur instrument.
 
 ## Mettre à jour l'outil
 
@@ -72,8 +75,6 @@ Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan
 
 ## Travailler à plusieurs sur un mix
 
-
-La **carte visuelle d'ambisonie** (d'où vient le son) voyage avec les phases : « publish phases » l'envoie si tu l'as calculée, la mise à jour de phases récupère celle du collaborateur sans écraser la tienne. Les fichiers audio ambisoniques ne sont jamais publiés.
 Chaque mix est un projet qui dépend d'un audio. Le travail se partage **phase par phase** :
 
 - **publish phases** (en haut à gauche, à côté du choix du mix, ou dans le menu d'une phase) publie **toutes les phases** du mix d'un coup, dans `publish/<ton nom d'utilisateur>_phases.json`. Le nom est **toujours en préfixe** : deux personnes qui publient en même temps n'écrasent rien. Chaque phase contient son texte, ses réglages, ses events (copies comprises) et son timing, avec un numéro de version qui n'augmente que si son contenu change.
@@ -84,6 +85,7 @@ Chaque mix est un projet qui dépend d'un audio. Le travail se partage **phase p
   - **check for updates** : vérifie tout de suite sur GitHub et indique les phases à mettre à jour ;
   - **publish phases** : publie toutes les phases.
 - Les bornes des phases sont fixées par la personne qui démarre le mix ; une version dont les bornes diffèrent des tiennes n'est pas encore récupérable.
+- La **carte visuelle d'ambisonie** (d'où vient le son) voyage avec les phases : « publish phases » l'envoie si tu l'as calculée, la mise à jour de phases récupère celle du collaborateur sans écraser la tienne. Les fichiers audio ambisoniques ne sont jamais publiés.
 
 Le détail du format est dans le [README des mix](https://github.com/vicbess/MIX_Animadome).
 
@@ -97,10 +99,12 @@ Tout ce qu'il doit savoir de l'outil (procédure, règles, fichiers) est dans [`
 
 ```
 ANIMADOME/
+├─ RUN_ANIMADOME.bat         lance le serveur et ouvre la page
 ├─ setup.ps1                 premier démarrage (Git, identité, mix, audio)
 ├─ CLAUDE.md                 consignes pour un assistant
 ├─ CHANGELOG.md              versions publiées
 ├─ .claude/skills/           connaissances pour un assistant (son et lumière, motion design)
+├─ Ambisonie/ambisonic/      encodeur stéréo vers ambisonie
 ├─ dome-preview/
 │  ├─ show.template.html     source de la page (effets, vues, interface)
 │  ├─ show.html              page générée
@@ -111,9 +115,9 @@ ANIMADOME/
 │  ├─ parse-descriptif.ps1   lecture du descriptif
 │  ├─ lancer-apercu.bat      lance le serveur et la page
 │  ├─ assets/                logo et textures de la vue Cinematic
-│  ├─ docs/moteur-effets.md  aide-mémoire du moteur d'effets (mémoire de l'outil)
+│  ├─ docs/moteur-effets.md  effets et règles d'animation (mémoire de l'outil)
 │  ├─ compare.html           comparaison de versions d'une phase côte à côte
-│  ├─ tools/                 scripts d'analyse du son et leur installation (facultatifs)
+│  ├─ tools/                 analyse du son et son installation (facultatives), contrôle en images, purge
 │  └─ mixes/                 dépôt séparé des mix (non suivi par ce dépôt)
 ├─ LICENSE                   MIT
 └─ README.md
@@ -128,12 +132,14 @@ python -m venv audio-analysis\venv
 audio-analysis\venv\Scripts\pip install numpy scipy scikit-learn librosa soundfile torch torchaudio demucs beat-this mdxnet-infer
 ```
 
-PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080). Les modèles se téléchargent au premier lancement.
+PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080). Les modèles se téléchargent au premier lancement. Les stems en option « vents » et « réverb » demandent en plus `pip install --no-deps audio-separator` (sans `--no-deps`, pip remplace PyTorch CUDA par une version plus lente).
+
+Si l'audio à lire est décalé par rapport aux pistes analysées (silence ajouté par un export MP3, par exemple), il est recalé automatiquement.
 
 ## Licence et crédits
 
 Code sous licence [MIT](LICENSE). Les mix, leur audio et leurs droits appartiennent à leurs auteurs ; l'audio n'est jamais publié dans ces dépôts.
 
-Outils tiers utilisés (installés séparément, jamais redistribués ici) : Demucs (MIT), drumsep / mdxnet-infer, beat_this (MIT), PyTorch (BSD), librosa (ISC), numpy et scipy (BSD), ffmpeg (LGPL/GPL, installé via winget). Le skill `.claude/skills/motion-design` (MIT, LottieFiles) est inclus avec sa licence.
+Outils tiers utilisés (installés séparément, jamais redistribués ici) : Demucs (MIT), drumsep / mdxnet-infer, audio-separator, beat_this (MIT), PyTorch (BSD), librosa (ISC), numpy et scipy (BSD), ffmpeg (LGPL/GPL, installé via winget). Le skill `.claude/skills/motion-design` (MIT, LottieFiles) est inclus avec sa licence.
 
 L'encodeur ambisonique (`Ambisonie/ambisonic/`, stéréo vers ambisonie ACN/SN3D) reprend le code de **Benoît Maillet** ([BimBim134/ambisonic](https://github.com/BimBim134/ambisonic)), utilisé avec son accord.
