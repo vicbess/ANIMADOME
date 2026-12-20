@@ -1,0 +1,68 @@
+﻿# Purge des fichiers inutilisés d'un mix : appelé par serve.ps1 (route /api/purge?do=list|go&mix=...).
+#   list : JSON { busy, items:[{ path, kind, mb, why }] } ; ne supprime rien.
+#   go   : tableau JSON de chemins relatifs sur l'entrée standard ; seuls ceux qui sont encore candidats sont envoyés à la corbeille Windows.
+# Périmètre : le dossier du mix, rien d'autre. Jamais touchés : audio du mix, analyses, descriptif, fxmap, layers, CONTEXT.md, publish/, variants/, exports/, clean/.
+param([Parameter(Mandatory)][string]$Do, [Parameter(Mandatory)][string]$Mix)
+$ErrorActionPreference = 'Stop'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = $utf8
+if ($Mix -notmatch '^[A-Za-z0-9_\-]+$') { [Console]::Out.Write('KO mix invalide'); exit 0 }
+$root = Split-Path -Parent $PSScriptRoot
+$mixDir = [IO.Path]::GetFullPath((Join-Path $root ('mixes\' + $Mix)))
+if (-not (Test-Path -LiteralPath $mixDir)) { [Console]::Out.Write('KO mix introuvable'); exit 0 }
+$pre = $mixDir.TrimEnd('\') + '\'
+
+function Size-Of($p) { if (Test-Path -LiteralPath $p -PathType Container) { $s = (Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $s = (Get-Item -LiteralPath $p -Force).Length }; if (-not $s) { $s = 0 }; return $s }
+function Recent($p, $min) { return (Test-Path -LiteralPath $p) -and (((Get-Date) - (Get-Item -LiteralPath $p).LastWriteTime).TotalMinutes -lt $min) }
+$busy = (Recent (Join-Path $mixDir 'analysis.log') 3) -or (Recent (Join-Path $mixDir 'ambisonie\job.log') 3)
+
+function Get-Candidates {
+  $c = @()
+  # pistes de tracks/ que les réglages d'ambisonie ne citent pas
+  $td = Join-Path $mixDir 'tracks'; $reg0 = ''; $rf0 = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf0) { $reg0 = [IO.File]::ReadAllText($rf0, $utf8) }
+  if (-not $busy -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name)) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
+  # jeux de stems d'ambisonie anciens : on garde le plus récent et ceux que les réglages citent encore
+  $sd = Join-Path $mixDir 'ambisonie\stems'
+  if (-not $busy -and (Test-Path -LiteralPath $sd)) {
+    $reg = ''; $rf = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf) { $reg = [IO.File]::ReadAllText($rf, $utf8) }
+    $sets = @{}
+    foreach ($d in Get-ChildItem -LiteralPath $sd -Directory -Force) { $r = $d.Name -replace '-(vents|reverb)$', ''; if (-not $sets.ContainsKey($r)) { $sets[$r] = @() }; $sets[$r] += $d }
+    if ($sets.Count) {
+      $newest = $sets.Keys | Sort-Object { ($sets[$_] | Measure-Object LastWriteTime -Maximum).Maximum } -Descending | Select-Object -First 1
+      foreach ($r in $sets.Keys) {
+        if ($r -eq $newest) { continue }
+        if (($sets[$r] | Where-Object { $reg.Contains($_.Name) })) { continue }
+        foreach ($d in $sets[$r]) { $c += [pscustomobject]@{ p = $d.FullName; kind = 'stems d''ambisonie'; why = 'ancien jeu de stems (« ' + $newest + ' » est plus récent)' } }
+      }
+    }
+  }
+  # sauvegardes et fichiers temporaires
+  foreach ($dir in @($mixDir, (Join-Path $mixDir 'ambisonie'))) {
+    if (Test-Path -LiteralPath $dir) { foreach ($f in Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name -match '\.(bak|tmp)(\.[a-z]+)?$' }) { $c += [pscustomobject]@{ p = $f.FullName; kind = 'sauvegarde / temporaire'; why = 'fichier .bak ou .tmp' } } }
+  }
+  return $c
+}
+
+$cand = Get-Candidates
+if ($Do -eq 'list') {
+  $items = @($cand | ForEach-Object { [pscustomobject]@{ path = $_.p.Substring($pre.Length).Replace('\', '/'); kind = $_.kind; why = $_.why; mb = [math]::Round((Size-Of $_.p) / 1MB, 1) } })
+  [Console]::Out.Write((ConvertTo-Json ([pscustomobject]@{ busy = $busy; items = $items }) -Depth 5 -Compress)); exit 0
+}
+if ($Do -eq 'go') {
+  if ($busy) { [Console]::Out.Write('KO une analyse ou une conversion est en cours'); exit 0 }
+  $r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8); $req = @($r.ReadToEnd().TrimStart([char]0xFEFF) | ConvertFrom-Json)
+  Add-Type -AssemblyName Microsoft.VisualBasic; $n = 0; $mb = 0.0
+  foreach ($rel in $req) {
+    $full = [IO.Path]::GetFullPath((Join-Path $mixDir ([string]$rel).Replace('/', '\')))
+    $ok = $cand | Where-Object { $_.p -eq $full }
+    if (-not $ok -or -not $full.StartsWith($pre)) { continue }   # jamais un chemin qui n'est pas candidat ou qui sort du mix
+    $mb += (Size-Of $full) / 1MB
+    try {
+      if (Test-Path -LiteralPath $full -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($full, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+      else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($full, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+      $n++
+    } catch { [Console]::Out.Write('KO ' + $_.Exception.Message); exit 0 }
+  }
+  [Console]::Out.Write('OK ' + $n + ' ' + [math]::Round($mb, 1)); exit 0
+}
+[Console]::Out.Write('KO action inconnue')

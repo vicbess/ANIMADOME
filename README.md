@@ -68,7 +68,7 @@ Seul le dépôt officiel de l'outil est utilisé ; il faut un accès en écritur
 
 ## Connecter une IA au prompteur
 
-Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan pour chaque prompt envoyé après la connexion ; la progression et la réponse s'affichent au-dessus du prompteur. Il faut Claude Code installé et connecté une fois (`claude auth login`). Il peut lire et modifier les fichiers du projet, mais ne lance aucune commande et ne modifie pas les scripts ; le serveur reconstruit la page ensuite.
+Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan pour chaque prompt envoyé après la connexion ; la progression et la réponse s'affichent au-dessus du prompteur. Il faut Claude Code installé et connecté une fois (`claude auth login`). Il peut lire et modifier les fichiers du projet, mais ne lance aucune commande et ne modifie pas les scripts ; le serveur reconstruit la page ensuite. Pour « Créer l'anim de la phase » et « Clean anim/transitions de phase », il suit les règles d'animation du projet (`dome-preview/docs/moteur-effets.md`), voit le résultat en images et se corrige (Edge ou Chrome requis).
 
 ## Travailler à plusieurs sur un mix
 

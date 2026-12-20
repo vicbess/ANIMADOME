@@ -52,18 +52,18 @@
     S=Object.assign(g,{ tracks, removed:[].concat(removed) });
   }
   let saveTimer=0;
-  function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>api('start',JSON.stringify(Object.assign({ saveOnly:true },S))).catch(()=>{}),600); }
+  function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ if(window.AMBI_PLACE) AMBI_PLACE(S);   /* les animations qui suivent le son se replacent tout de suite */ api('start',JSON.stringify(Object.assign({ saveOnly:true },S))).catch(()=>{}); },600); }
 
   async function refresh(){
     let txt; try{ txt=await api('list'); info=JSON.parse(txt); loadErr=''; }
     catch(e){ loadErr=/^KO route|^$/.test(txt||'')?'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.':('Serveur : '+(txt||e.message)); render(); return; }
-    merge(); loadGuide(); render();
+    merge(); if(window.AMBI_PLACE&&info.saved) AMBI_PLACE(S); loadGuide(); render();
     if(info.job && info.job.running) poll();
   }
   function loadGuide(){
     const st=info.guide; if(!st||st==='0'||st===guideStamp) return; guideStamp=st;
     const sc=document.createElement('script'); sc.src=mixPath('ambisonie/ambi-guide.js')+'?v='+st;
-    sc.onload=()=>{ guide=window.AMBI_GUIDE; sc.remove(); render(); }; document.body.appendChild(sc);
+    sc.onload=()=>{ guide=window.AMBI_GUIDE; if(guide&&guide.shared&&!(info&&info.saved)&&window.AMBI_PLACE) AMBI_PLACE(Object.assign({},guide.shared,{ tracks:guide.shared.tracks.map(t=>Object.assign({ on:true, path:t.name },t)) })); sc.remove(); render(); }; document.body.appendChild(sc);
   }
   /* travail en arrière-plan : même barre (sous la timeline) que l'analyse de « Select Audio files », puis une fenêtre à la fin */
   let bar=null;
@@ -229,6 +229,8 @@
     if(!r.startsWith('OK')){ info.job={ type, running:false, ok:false, log:r.replace(/^KO\s*/,'') }; renderJob(); return; }
     info.job={ type, running:true, progress:0, label:'démarrage' }; if(conv){ conv.remove(); conv=null; } renderJob(); barUI(info.job); poll();
   }
+  /* appelé par « Select Audio files » (case « Créer l'ambisonie une fois l'analyse terminée ») : relit les sources puis lance la conversion avec les réglages enregistrés */
+  window.AMBI_AUTO=async function(){ try{ await refresh(); if(!S||(info.job&&info.job.running)) return false; await launch('start',JSON.stringify(S)); return true; }catch(e){ return false; } };
   function addFiles(r){
     if(!r||/^KO/.test(r)) return;
     let added=0;
@@ -333,7 +335,7 @@
   if(wrap){
     const bar=document.createElement('div'); bar.id='ambiBar'; wrap.appendChild(bar);
     visBtn=document.createElement('button'); visBtn.className='chip'+(guideOn?' on':''); visBtn.id='ambiVisBtn'; visBtn.textContent='Visualiser ambisonie';
-    visBtn.title='Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son en placement manuel. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
+    visBtn.title='(Sans ambisonie : « Visualiser stéréo » = côté gauche/droite de chaque son, mesuré à l’analyse ; gauche à l’ouest, droite à l’est.) Affiche sous les LEDs d’où vient le son : carte en 2D, nuage de points en 3D. Rouge = grave, vert = médium, bleu = aigu ; croix = son en placement manuel. Nord = haut. Les sons se choisissent dans l’onglet Ambisonie.';
     visBtn.onclick=()=>{ visBtn.blur(); if(isOpen()) return;   /* toujours actif dans l’onglet Ambisonie */ guideOn=!guideOn; visBtn.classList.toggle('on',guideOn); try{ localStorage.setItem(GKEY,guideOn?'1':'0'); }catch(e){} if(guideOn&&!info) refresh(); if(!guideOn) resetView(); syncCtl(); };
     const row1=document.createElement('div'); row1.style.cssText='display:flex;gap:6px;align-items:center'; bar.appendChild(row1); row1.appendChild(visBtn);
     /* réglages d'affichage : visibles seulement quand la visualisation est cochée */
@@ -355,7 +357,11 @@
     view=VIEWDEF(); saveView(); if(zoneOn) setZone(false); shown.fill(0);
     if(ctl){ ctl.querySelectorAll('[data-v=band]').forEach(x=>{ x.checked=true; }); ctl.querySelector('[data-v=focus]').value=view.focus; ctl.querySelector('[data-v=contrast]').checked=false; ctl.querySelector('[data-v=mean]').checked=true; }
   }
-  function syncCtl(){ if(ctl){ ctl.style.display=guideOn?'flex':'none'; const zl=document.getElementById('ambiZoneLab'); if(zl) zl.style.display=guideOn?'inline-flex':'none'; } if(!guideOn&&zoneOn) setZone(false); }
+  /* « Visualiser ambisonie » n'existe que si la carte d'ambisonie a été calculée (sinon : rien à montrer) */
+  const stereoOK=()=>!guide&&!!(window.POS&&window.POS.src);   /* pas d'ambisonie mais une direction gauche/droite mesurée à l'analyse (positions.js) */
+  function syncVis(){ const ok=!!guide||stereoOK(); if(visBtn){ visBtn.style.display=ok?'':'none'; const t=guide?'Visualiser ambisonie':'Visualiser stéréo'; if(visBtn.textContent!==t) visBtn.textContent=t; } if(!ok&&guideOn&&!isOpen()) setGuide(false); syncCtl(); }
+  setInterval(syncVis,400);
+  function syncCtl(){ const gg=guideOn&&!!guide; if(ctl){ ctl.style.display=gg?'flex':'none'; const zl=document.getElementById('ambiZoneLab'); if(zl) zl.style.display=gg?'inline-flex':'none'; } if(!guideOn&&zoneOn) setZone(false); }
 
   /* ---------- guide : énergie par direction ---------- */
   const NAZ=48, NEL=10;
@@ -443,17 +449,9 @@
   /* ---------- carte sur la vue 2D ---------- */
   /* direction -> point de la vue 2D, d'après la vraie géométrie (modèle de la vue 3D), vue depuis des oreilles à 1 m du sol
      (moyenne d'un public debout, assis ou allongé). Table élévation -> rayon à l'écran, tirée des sommets du dôme. */
-  const EAR=1.0; let elMap=null;
+  const EAR=1.0;
   function elRadius(el){
-    if(!elMap){
-      const V3=dome3D().V3, earY=-(D3.H-D3.R)/D3.R+EAR/D3.R;
-      const pts=V.map((v,i)=>[Math.atan2(V3[i][1]-earY,Math.hypot(V3[i][0],V3[i][2]))/D2R, Math.hypot(v[0]-CENTER.x,v[1]-CENTER.y)]).sort((a,b)=>a[0]-b[0]);
-      elMap=[]; for(const p of pts){ const last=elMap[elMap.length-1]; if(last&&p[0]-last[0]<2){ last[1]=(last[1]+p[1])/2; } else elMap.push(p.slice()); }
-      for(let i=1;i<elMap.length;i++) elMap[i][1]=Math.min(elMap[i][1],elMap[i-1][1]);
-      elMap.push([90,0]);
-    }
-    let i=0; while(i<elMap.length-2&&elMap[i+1][0]<el) i++; const A=elMap[i], B=elMap[i+1], u=Math.max(0,Math.min(1,(el-A[0])/((B[0]-A[0])||1)));
-    return A[1]+(B[1]-A[1])*u;
+    return domeElR(el);   /* dans show.template.html : le placement des animations utilise la même table */
   }
   function topPos(az,el){ const rad=elRadius(el); return [CENTER.x-Math.sin(az*D2R)*rad, CENTER.y-Math.cos(az*D2R)*rad]; }
   function topVisible(){
@@ -461,6 +459,15 @@
     return guideOn && !document.body.classList.contains('cineOn') && dome && dome.offsetParent && getComputedStyle(dome).visibility!=='hidden' && getComputedStyle(dome).display!=='none' && !(gv&&gv.classList.contains('on')) && (!b2||b2.classList.contains('on'));
   }
   function label(g,txt,x,y,size,align){ g.font='700 '+size+'px sans-serif'; g.textAlign=align||'center'; g.lineWidth=4; g.strokeStyle='#000'; g.strokeText(txt,x,y); g.fillStyle='#e8e8f0'; g.fillText(txt,x,y); }
+  /* sans ambisonie : où est chaque son entre l'ouest (gauche) et l'est (droite), mesuré à l'analyse (positions.js, 10 valeurs/s) */
+  const POSCOL={ low:'230,80,50', lowmid:'240,160,50', mid:'70,190,110', high:'80,140,230', drums:'255,154,74', bass:'184,107,255', vocals:'255,120,200', other:'120,220,200', guitar:'255,216,74', piano:'95,224,220', wind:'255,107,107', reverb:'150,150,200' };
+  const POSAL='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
+  function drawStereo(g){
+    const P=window.POS.src, ks=Object.keys(P), i=Math.floor((player.currentTime||0)*10), R=elRadius(0)*.9;
+    g.font='600 12px sans-serif'; g.textAlign='left';
+    ks.forEach((k,j)=>{ const c=P[k].charAt(i); if(!c||c==='0') return; const p=(POSAL.indexOf(c)-32)/31, y=CENTER.y+(j-(ks.length-1)/2)*26, x=CENTER.x+p*R, col=POSCOL[k]||'200,200,220';
+      g.globalAlpha=.9; g.beginPath(); g.arc(x,y,9,0,2*Math.PI); g.fillStyle='rgb('+col+')'; g.fill(); g.lineWidth=2; g.strokeStyle='#000'; g.stroke(); g.globalAlpha=1; label(g,k,x+14,y+4,12,'left'); });
+  }
   function drawTop(list){
     if(!over){ over=document.createElement('canvas'); over.id='ambiCv'; over.width=874; over.height=836; wrap.appendChild(over); ox=over.getContext('2d'); }
     over.style.display='block'; over.style.left=dome.offsetLeft+'px'; over.style.top=dome.offsetTop+'px'; over.style.width=dome.offsetWidth+'px'; over.style.height=dome.offsetHeight+'px';
@@ -482,6 +489,7 @@
         g.strokeStyle='#000'; g.lineWidth=sel?8:6; g.beginPath(); g.moveTo(cx-L,cy); g.lineTo(cx+L,cy); g.moveTo(cx,cy-L); g.lineTo(cx,cy+L); g.stroke();
         g.strokeStyle=sel?'#ff9f45':'#fff'; g.lineWidth=sel?3.5:2.5; g.stroke(); if(sel){ g.beginPath(); g.arc(cx,cy,L+4,0,2*Math.PI); g.lineWidth=2; g.stroke(); } label(g,x.label.length>26?x.label.slice(0,25)+'…':x.label,cx+16,cy-10,13,'left'); }
     }
+    else if(window.POS&&window.POS.src) drawStereo(g);
     label(g,'NORD',CENTER.x,34,14); label(g,'SUD',CENTER.x,over.height-118,15);   /* au-dessus de la barre de l'ambisonie */ label(g,'OUEST',8,CENTER.y+5,14,'left'); label(g,'EST',over.width-8,CENTER.y+5,14,'right');
   }
 
@@ -726,5 +734,5 @@
   }
   requestAnimationFrame(frame);
   syncCtl();
-  if(guideOn) refresh(); else api('status').then(t=>{ if(JSON.parse(t).running) refresh(); }).catch(()=>{});
+  refresh();   /* toujours : la carte conditionne la présence du bouton « Visualiser ambisonie » */
 })();

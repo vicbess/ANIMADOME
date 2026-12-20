@@ -93,6 +93,17 @@ def main():
             else: i += 1
         L.append(', '.join('%s → %s' % (mms(x), mms(y)) for x, y in segs) or 'pas de passage de voix marqué')
     else: L.append('enveloppe de voix absente (stems.js)')
+    # --- stems présents et direction gauche / droite (positions.js) : à croiser avec les instruments cités dans le descriptif
+    L += ['', '## Stems présents dans la phase et leur direction']
+    pj = os.path.join(mix, 'positions.js')
+    if os.path.exists(pj):
+        raw = open(pj, encoding='utf-8').read(); PO = json.loads(raw[raw.index('=') + 1:].strip().rstrip(';')); AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'
+        for k, s in PO['src'].items():
+            q = s[int(a * 10):int(b * 10)]; p = np.array([(AL.index(c) - 32) / 31 for c in q if c != '0'])
+            if not len(q) or len(p) < .03 * len(q): continue
+            g, d = 100 * (p < -.17).mean(), 100 * (p > .17).mean(); L.append('- `%s` : présent %.0f %% du temps ; %s' % (k, 100 * len(p) / len(q), 'centré' if g + d < 8 else 'à gauche %.0f %%, à droite %.0f %%' % (g, d)))
+        L.append('→ un effet local suit un son avec le réglage `son` (ex. `son:\'wind\'`) ; un son centré = effet sur tout le dôme.')
+    else: L.append('non mesurés : lancer tools/positions.py <dossier_mix>')
     # --- trous d'export et events déjà posés par l'auteur
     gaps = [(max(a, g0), min(b, g1)) for g0, g1 in A.get('gaps', []) if g1 > a and g0 < b]
     L += ['', '## Trous d\'export', (', '.join('%s → %s' % (mm(x), mm(y)) for x, y in gaps) + ' — analysés sur le mix complet (fill-gaps.py)') if gaps else ('aucun' if 'gaps' in A else 'non vérifié : lancer tools/fill-gaps.py --list')]

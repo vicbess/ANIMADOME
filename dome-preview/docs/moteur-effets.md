@@ -200,3 +200,74 @@ Tout est fait par du code de la page et du serveur local : **aucune IA, aucun je
 - **Publication / mise à jour** : chaque phase publiée porte `num` ; la correspondance se fait par numéro (anciens paquets : par début, puis par recouvrement ≥ 50 %). Si le timing publié diffère du tien (déplacé, ou phase insérée à cet endroit), une confirmation s'affiche (« Le timing de cette phase a changé ou bien une nouvelle phase a été insérée ici… »), l'update garde **tes** bornes et ton numéro, et ignore les events de l'autre version qui tombent hors de tes bornes.
 - **Serveur** : ces fonctions écrivent par `/api/save-mixfile` (fichiers autorisés : `fxmap.js`, `layers.js`, `layers-plan.json`, `events-timing.json`, `descriptif-*.txt`). Après une mise à jour de l'outil, **relancer le serveur** (RUN_ANIMADOME) : un ancien serveur répond « fichier refusé ».
 - Piège de test : copier un mix (sans audio) dans `mixes/zz-test/`, tester, puis le supprimer ; dans le navigateur intégré, `computer.left_click_drag` marche sur la poignée, mais la boucle d'affichage (`VW0`, `VW1`) ne tourne que si le volet est visible (prendre une capture d'écran avant de calculer les coordonnées).
+
+## Dessiner avec les barres : l'ensemble de règles (validé par l'auteur sur Sylvasonic et Pyrobeats, 2026-12-20)
+**Lire le texte**
+1. **Mettre le texte en images** : avant de coder, relever dans le descriptif chaque chose nommée, ce qu'elle fait et sa couleur ; donner à chacune un geste visible. Une chorale qui crie « ouh » = des bouches rondes ; une cloche = deux barres qui se balancent ; une montée sans fin = une hélice qui monte toujours.
+2. **Couleurs du texte tenues à la lettre** (lave rouge, océan bleu profond et non cyan).
+3. **Une évolution écrite se voit avancer** (« progressivement », « gagne », « absorbe », « accélère ») : début, milieu et fin différents, réglages `[t0, valeur0, t1, valeur1]`. Une progression lente vaut mieux qu'un battement : c'est elle que l'auteur regarde.
+**Écouter**
+4. **Un instrument = un geste lumineux**, le même dans tout le mix ; partir du stem qui le contient (saxophone, flûte → Vents ; synthé, orgue → Guitare, Piano, Autres ; percussions → Batterie ; voix → Voix), le mix complet ne sert qu'à défaut.
+5. **Stéréo au maximum** : un effet local naît du côté du son ; AMBISONIE l'emporte.
+**Dessiner**
+6. **Barres et nœuds du dôme**, jamais une image peinte par-dessus ; un objet = une forme posée sur un nœud (étoile, contour, triangle, trait).
+7. **À chaque effet global ses barres** (cinq axes, zigzags, couronnes, bord) ; 1 à 3 éléments locaux à la fois.
+8. **Contraste** : environ 40 % de noir, un repère et non un but. Un dôme vide est une faute plus grave qu'un dôme trop rempli, mais une grille où toutes les barres brillent pareil ne montre rien : la faire suivre un réseau (`Veines`) ou baisser la nappe.
+9. **Un trait lent se lit sur fond sombre** : assombrir autour de lui, ne pas le rendre plus fort.
+**Retoucher une phase existante**
+10. **Ajouter, ne pas remplacer** : garder tous ses effets, baisser ceux qui cachent, poser les gestes par-dessus.
+11. **Garder sa lumière** : la moyenne de la phase reste proche de celle d'avant (`tools/mesure-phases.js`), sauf si le texte demande le contraire.
+12. **Les phases s'enchaînent** : deux phases qui racontent la même histoire partagent les mêmes effets (Pyrobeats 30 et 31 : même mer, mêmes canaux).
+**Créer une phase depuis son texte** (bouton « Créer l'anim de la phase » ; le serveur joint cette section et la fiche de la phase au prompt)
+a. Lire le `CONTEXT.md` du mix, le texte de la phase et de ses deux voisines, la fiche (sections, coups forts, stems et côtés), et ce que la phase contient déjà dans `fxmap.js`.
+b. Dresser la liste : chose nommée → son et stem → geste → barres → couleur → ce qui change du début à la fin. Rien de nommé dans le texte ne reste sans image.
+c. Prendre d'abord un effet existant, avec ses propres réglages (liste et phrase de chacun : `TOOL_LIB` et `FXDESC` ; réglages : commentaire au-dessus de l'effet dans `show.template.html`). Écrire un nouvel effet seulement si aucun ne montre l'image : 12 caractères au plus, fonction pure du temps, moins de 2 ms, inscrit dans `TOOL_LIB` et `FXDESC`.
+d. N'écrire que la ligne de cette phase. Phase déjà animée : règles 10 et 11. Les autres phases ne changent pas.
+e. Events demandés : moments précis du texte et coups forts de la fiche seulement, types existants ou type unique, nom de 18 caractères au plus ; les écrire dans `events-plan.json`, et **aussi** dans `layers.js` (`events`) si `auto-layers.py` ne peut pas être lancé ; jamais dans `events-timing.json`.
+f. Descriptif : sous le texte de l'auteur, sans en changer un mot, une rubrique `**▸ Effet**` et une phrase `**• …**` par effet ajouté.
+g. Répondre avec la liste du b, et dire ce qui n'a pas pu être vérifié à l'œil.
+**Voir le résultat** : l'IA de la page reçoit du serveur les planches et les mesures, avant puis après chaque écriture, et corrige jusqu'à ce que tout soit juste. Une IA extérieure fait la même boucle elle-même : `tools/controle.ps1 -Mix <mix> -Phase mm:ss -Nom avant`, puis `build.ps1` et `-Nom apres-1`, etc. ; ouvrir les images, corriger, puis `tools/anim-a-jour.py`.
+**Contrôler** : planche d'images (`tools/planche.js`) où l'on retrouve l'histoire sans lire le texte, puis la vraie vue du dôme (la planche paraît plus claire), puis l'avant / après jugé par l'auteur, phase par phase pour Pyrobeats.
+Un look par mix reste la règle : reprendre la méthode, pas les effets. Pièges : `t0` et `n` sont réservés dans les réglages d'un effet (fondu des events, nom de l'effet) ; un nom déjà présent dans `FX` écrase l'ancien ; `recent()` rend la frappe la plus récente en premier.
+Outils du template : `svG()` (graphe du dôme), `svPoly` (contour d'un nœud), `svSpot` (nœud d'une frappe, côté du son), `vcWalk` (chemin de barres), `vcPick` (choix stable des frappes), `vcStep` (temps qui avance par crans), `svNiv` / `svLv` (niveau et départs d'un stem), `vcCoast` (côte lave / mer).
+
+| Son ou image | Sylvasonic | Pyrobeats |
+|---|---|---|
+| Kick, tambour | Peaux, Transe, Sève | Magma, Chenaux (avance d'un cran) |
+| Caisse claire, petites percussions | Saccade, Claves | Lézardes, Embruns |
+| Basse | Infra, Didgé | Magma (lac du bord), Veines |
+| Voix | Nimbe, Ouh (cris), Chœur | Nimbe (violet) |
+| Notes, mélodie | Volute (vents), Arpège (synthé), Bricole (objets), Orgue | Filantes |
+| Oiseaux, grenouilles, insectes | Chants, Coassée, Stridule | - |
+| Eau | Marais, Fontaine | Océane, Embruns |
+
+## Nettoyer une phase et ses transitions : règles (bouton « Clean anim/transitions de phase »)
+Nettoyer, c'est corriger ce qui est faux ou ce qui gêne ; ce n'est jamais recréer ni changer le style. Les règles de « Dessiner avec les barres » servent de référence.
+**Chercher** (chaque problème s'appuie sur un instant, une image ou une mesure ; un goût n'est pas un problème)
+1. **Texte** : chose nommée qu'on ne voit pas, effet visible que le texte ne dit pas, deux phrases qui se contredisent (la consigne la plus récente de l'auteur gagne).
+2. **Couleur** : teinte absente du texte ou de la palette du mix, plus de trois familles, une couleur qui noie les autres.
+3. **Effets qui se gênent** : deux effets sur les mêmes barres pour le même son, nappe qui cache un geste, dôme où tout brille pareil, effet réglé si bas qu'il ne se voit jamais.
+4. **Lumière** : dôme vide ou dôme plein sans que le texte le demande.
+5. **Évolution** : le texte dit que ça change, mais le début et la fin se ressemblent.
+6. **Son** : geste en retard, sans son qui le déclenche, ou du mauvais côté.
+7. **Technique** : erreur, image invalide, calcul trop lent (repère : 16 ms par image au plus).
+**Transitions** (entrée et sortie, toujours regardées toutes les deux)
+8. **Aucun saut** : un saut de lumière de plus de 25 % en moins d'une seconde sans coup fort dans le son est un défaut (repère). Un arrêt net voulu par le texte, ou un « Rien », reste tel quel.
+9. **Transformer avant de fondre** : si les deux phases partagent un effet, sa vitesse, sa couleur, sa place et son niveau se rejoignent à la limite. Sinon, fondu à puissance constante de 2 à 6 s, sans gris, sans trou noir et sans bosse de lumière.
+10. **Annoncer et laisser finir** : un élément de la phase suivante apparaît discrètement dans les 4 à 8 dernières secondes ; un reste de la précédente s'éteint dans les 4 à 8 premières.
+11. **Suivre la musique** : coupure nette dans le son = passage court, calé sur le temps ; son continu = passage lent.
+**Corriger** (seulement après confirmation de l'auteur)
+12. **Le plus petit réglage qui suffit** : niveau, fenêtre `win`, fondu, vitesse, couleur, valeurs de départ et d'arrivée, dans `fxmap.js`. Aucun effet nouveau, aucun effet supprimé, aucun changement dans `show.template.html` (l'annulation ne le restaure pas).
+13. **Ne touche jamais** aux events posés par l'auteur, à ses phrases (une contradiction se signale, la reformulation est proposée), ni aux phases voisines (type `voisine` : signaler seulement).
+14. **Garder la lumière** de la phase à 15 % près, sauf si elle est le problème confirmé.
+15. N'appliquer que les corrections listées et confirmées, rien de plus.
+**Rapport** `mixes/<mix>/clean/phase-<début en s>.json` : `{ "id", "created" (date ISO de maintenant), "status":"proposed", "phaseStart", "backup", "note", "findings":[{ "type", "text", "fix" }] }`. Types : `texte`, `couleur`, `effets`, `lumière`, `évolution`, `son`, `technique`, `transition`, `voisine`. `text` = ce qu'on voit et quand ; `fix` = le réglage exact, avant et après, en mots simples. Huit problèmes au plus, le plus visible d'abord. **Rien trouvé = liste vide** et une phrase dans `note` : ne jamais inventer un problème. Après application : même fichier, `status:"applied"`, `backup` = la sauvegarde du nettoyage, `findings` = ce qui a vraiment été fait.
+
+## Placement par le son (tout mix, 2026-12-19)
+Ordre de la source, relue en direct : **1) place donnée dans AMBISONIE** (son coché, en placement manuel ou animé) → **2) stéréo mesurée à l'analyse** → **3) place habituelle de l'effet**.
+- **Mesure** : `tools/positions.py` → `positions.js` (`window.POS`), dans chaque analyse : une direction toutes les 0,1 s par stem, bande du mix et piste séparée ; une direction et une origine (piste ou stem) par chant de `voix.js`. Sans stems, les bandes du mix suffisent ; mix mono = tout centré.
+- **Activer** dans `fxmap.js` ou un event : `son:1` (source habituelle de l'effet) ou `son:'wind'` (drums, bass, vocals, other, guitar, piano, wind, reverb, low, lowmid, mid, high, nom d'une piste séparée). Sans `son`, rien ne change : les anciens mix sont intacts.
+- **Effets prêts** : Chants (direction de chaque chant), Coassée, Volute (+ `vents:1` : mélodie du stem Vents là où il joue, sinon mélodie du mix) ; tout event réglé par `th` / `ang` / `rad` (Langue, CriAra, Parade…) : place prise au départ de l'event, puis figée.
+- **Écrire un nouvel effet local** : `d=sonDir(source,t)` puis `[angle,rayon]=sonPlace(d,angle0,rayon0)` et `sonNear(nœuds,angle,rayon)`. La stéréo ne dit que gauche / droite : l'avant / arrière et la hauteur restent ceux de l'effet. Écart amplifié × 2,2, mais **un son centré (moins de 1,2 dB d'écart) ne bouge pas**. Batterie et basse sont presque toujours centrées → effets sur tout le dôme.
+- **Limites** : une ligne continue (Volute) ne peut pas sauter d'un côté à l'autre : sur les sons brefs elle suit environ 2 fois sur 3 ; le mix entier placé en un point est ignoré ; mesures ignorées si la durée du mix a changé. `sonInfo()` = phrase affichée dans « Créer l'anim de la phase ».
+

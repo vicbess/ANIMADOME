@@ -27,6 +27,13 @@ $tracksDir = Join-Path $MixDir 'tracks'
 if ($Tracks -and -not (Get-ChildItem $tracksDir -File -ErrorAction SilentlyContinue)) { Fail 3 "aucune piste dans $tracksDir" }
 if (-not $Tracks -and (Test-Path $tracksDir)) { Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue }   # sans -Tracks, l'audio à lire est la seule piste
 
+# l'audio à lire doit être calé sur les audios analysés, sinon les animations partent avant ou après le son (MP3 exporté sans étiquette : 47 ms de retard) : mesuré et corrigé avant tout calcul
+$cale = ''
+if ($Tracks) {
+  & $py -I -X utf8 (Join-Path $PSScriptRoot 'align-audio.py') $MixDir 2>&1 | ForEach-Object { if ("$_" -match '^AUDIO: ') { $cale = "$_" }; L $_ }
+  if ($LASTEXITCODE -ne 0) { $cale = "AUDIO: calage de l'audio à lire non vérifié (code $LASTEXITCODE)"; L $cale }
+}
+
 L "ETAPE 1/4 : énergie par bandes de l'audio à lire"
 & (Join-Path $PSScriptRoot 'analyze-mix.ps1') -Audio $audio -OutDir $MixDir -NoAudioCopy | ForEach-Object { L $_ }
 if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) { Fail 4 "analyse de l'énergie en échec" }
@@ -42,7 +49,7 @@ try {
   L "ETAPE 3/4 : stems (basse, voix, aigus, notes, rugosité)"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-stems.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "analyse des stems en échec" }
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-extra.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "compléments en échec" }
-  # stems en plus choisis dans la fenêtre « Stems à séparer » : gardés pour l'ambisonie, sans effet sur l'analyse
+  # stems en plus choisis dans la fenêtre « Stems à séparer » : gardés pour l'ambisonie, plus leur courbe de niveau dans stems.js
   $ty = Join-Path $MixDir 'analysis-types.json'
   if (Test-Path -LiteralPath $ty) {
     $ex = @((Get-Content -LiteralPath $ty -Raw -Encoding UTF8 | ConvertFrom-Json).extra | Where-Object { $_ })
@@ -50,12 +57,20 @@ try {
       $nm = $drums.Directory.Name; $srcF = Get-ChildItem -LiteralPath $tracksDir -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $nm } | Select-Object -First 1
       $srcPath = $audio; if ($srcF) { $srcPath = $srcF.FullName }
       & (Join-Path $PSScriptRoot 'extra-stems.ps1') -MixDir $MixDir -Source $srcPath -Py $py -Extra ($ex -join ',') | ForEach-Object { L $_ }
+      & $py -I -X utf8 (Join-Path $PSScriptRoot 'stem-curves.py') $MixDir --piste $nm --types ($ex -join ',') | ForEach-Object { L $_ }   # leurs courbes : une case par stem dans la page
     }
   }
+  # mélodie tenue, bourdon, insectes et chants d'oiseaux (voix.js) ; mélodie suivie sur le stem Vents s'il a été séparé : un échec ici ne bloque pas l'analyse
+  & $py -I -X utf8 (Join-Path $PSScriptRoot 'voix.py') $MixDir 2>&1 | ForEach-Object { L $_ }
+  if ($LASTEXITCODE -ne 0) { L "voix et chants non calculés (code $LASTEXITCODE) : l'analyse continue" }
+  # direction gauche / droite de chaque son (positions.js) : lue par la page ; un échec ici ne bloque pas l'analyse
+  & $py -I -X utf8 (Join-Path $PSScriptRoot 'positions.py') $MixDir --stems $sd 2>&1 | ForEach-Object { L $_ }
+  if ($LASTEXITCODE -ne 0) { L "positions gauche/droite non calculées (code $LASTEXITCODE) : l'analyse continue" }
   L "ETAPE 4/4 : kicks, frappes et temps appliqués au mix"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'apply-analysis-v2.py') $MixDir | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { Fail 7 "application de l'analyse en échec" }
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 if ($Tracks) { L "Suppression des copies de pistes (inutiles après l'analyse)"; Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue }
+if ($cale) { L $cale }
 L "TERMINE : recharge la page pour utiliser la nouvelle analyse."
 exit 0

@@ -13,7 +13,7 @@ using System.Text.RegularExpressions;
 using System.Collections.Generic;
 public static class Srv {
   public static void Start(string root, int port) {
-    var l = new HttpListener(); l.Prefixes.Add("http://localhost:" + port + "/"); l.Start();
+    _port = port; var l = new HttpListener(); l.Prefixes.Add("http://localhost:" + port + "/"); l.Start();
     Console.WriteLine("Serveur sur http://localhost:" + port + "/  (racine : " + root + ")");
     var th = new Thread(() => { while (true) { var c = l.GetContext(); ThreadPool.QueueUserWorkItem(_ => Handle(c, root)); } });
     th.IsBackground = true; th.Start();
@@ -546,8 +546,8 @@ public static class Srv {
   static string Ai(string act, string root) {
     if (act == "status") return AiStatus(root);
     lock (AiLock) {
-      if (act == "stop") { KillAi(); return "OK"; }
-      if (act == "disconnect") { _aiOn = false; _aiSession = ""; KillAi(); return "OK"; }
+      if (act == "stop") { _aiStop = true; KillAi(); return "OK"; }
+      if (act == "disconnect") { _aiOn = false; _aiStop = true; _aiSession = ""; KillAi(); return "OK"; }
       if (act != "connect") return "KO action inconnue";
       if (_aiOn) return "OK";
       if (FindClaude() == null) return "KO Claude Code n'est pas installé sur cet ordinateur";
@@ -565,32 +565,152 @@ public static class Srv {
     var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""); if (!m.Success) return "";
     return Regex.Replace(m.Groups[1].Value, @"\\(u[0-9a-fA-F]{4}|.)", x => { string v = x.Groups[1].Value; if (v.Length == 5) return ((char)Convert.ToInt32(v.Substring(1), 16)).ToString(); return v == "n" ? "\n" : v == "t" ? " " : v == "r" ? "" : v; });
   }
+  // ---------- Prompts artistiques de la page : [CREATE] (« Créer l'anim de la phase »), [CLEAN] et [CLEAN-APPLY] (« Clean anim/transitions de phase »).
+  // L'IA lancée ici n'a aucune commande : le serveur lui joint les règles, la fiche de la phase, les planches d'images et les mesures ; après chaque écriture il reconstruit la page,
+  // la redessine dans un navigateur invisible (tools/controle.js) et lui remontre le résultat, jusqu'à ce qu'elle le juge conforme.
+  static int _port = 8765; static string _ctlId = "", _ctlDir = "", _ctlPre = "", _ctlErr = ""; static readonly object CtlLock = new object(); static ManualResetEvent _ctlEnd = new ManualResetEvent(false); static volatile bool _aiStop = false;
+  static string DocSection(string root, string title) {
+    try { string doc = File.ReadAllText(Path.Combine(root, "docs", "moteur-effets.md"), Encoding.UTF8).Replace("\r", ""); int a = doc.IndexOf("## " + title), b = a < 0 ? -1 : doc.IndexOf("\n## ", a + 5); return a < 0 ? "" : b > 0 ? doc.Substring(a, b - a) : doc.Substring(a); } catch (Exception) { return ""; }
+  }
+  static void AiNote(string s) { lock (_aiLines) { _aiLines.Add("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":" + Json(s) + "}]}}"); } }
+  static string FindBrowser() {
+    foreach (string p in new string[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable("ProgramFiles"), Environment.GetEnvironmentVariable("LOCALAPPDATA") }) { if (string.IsNullOrEmpty(p)) continue; foreach (string q in new string[] { "Microsoft\\Edge\\Application\\msedge.exe", "Google\\Chrome\\Application\\chrome.exe" }) { string f = Path.Combine(p, q); if (File.Exists(f)) return f; } }
+    return null;
+  }
+  static string CtlReceive(HttpListenerContext c) {   // images et mesures envoyées par tools/controle.js ; jeton à usage unique
+    string id = c.Request.QueryString["id"] ?? "", name = c.Request.QueryString["name"] ?? "", body; using (var sr = new StreamReader(c.Request.InputStream, Encoding.UTF8)) body = sr.ReadToEnd();
+    if (_ctlId.Length == 0 || id != _ctlId) return "KO jeton";
+    if (name == "histoire" || name == "gestes" || name == "transitions") File.WriteAllBytes(Path.Combine(_ctlDir, _ctlPre + "-" + name + ".png"), Convert.FromBase64String(body));
+    else if (name == "mesures") File.WriteAllText(Path.Combine(_ctlDir, _ctlPre + "-mesures.txt"), body, new UTF8Encoding(false));
+    else if (name == "erreur") { _ctlErr = body; _ctlEnd.Set(); }
+    else if (name == "fin") _ctlEnd.Set(); else return "KO nom";
+    return "OK";
+  }
+  static string Controle(string root, string mix, string start, string dir, string pre) {   // "" = tout est reçu ; sinon le message d'erreur
+    lock (CtlLock) {
+      string br = FindBrowser(); if (br == null) return "ni Edge ni Chrome sur ce PC";
+      Directory.CreateDirectory(dir); foreach (string n in new string[] { "-histoire.png", "-gestes.png", "-transitions.png", "-mesures.txt" }) { string f = Path.Combine(dir, pre + n); if (File.Exists(f)) File.Delete(f); }
+      string prof = Path.Combine(Path.GetTempPath(), "animadome-controle-" + Guid.NewGuid().ToString("N"));
+      _ctlErr = ""; _ctlDir = dir; _ctlPre = pre; _ctlEnd.Reset(); _ctlId = Guid.NewGuid().ToString("N");
+      System.Diagnostics.Process p = null;
+      try {
+        var psi = new System.Diagnostics.ProcessStartInfo(br, "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --mute-audio --window-size=1600,1200 --user-data-dir=\"" + prof + "\" \"http://localhost:" + _port + "/show.html?mix=" + mix + "&controle=" + _ctlId + "&phase=" + start + "\"");
+        psi.UseShellExecute = false; psi.CreateNoWindow = true; p = System.Diagnostics.Process.Start(psi);
+        bool ok = _ctlEnd.WaitOne(120000); return _ctlErr.Length > 0 ? _ctlErr : ok ? "" : "la page n'a pas répondu en 2 minutes";
+      } catch (Exception ex) { return ex.Message; }
+      finally {
+        _ctlId = ""; if (p != null) { try { var k = new System.Diagnostics.ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id); k.UseShellExecute = false; k.CreateNoWindow = true; System.Diagnostics.Process.Start(k).WaitForExit(10000); } catch (Exception) { } }
+        for (int i = 0; i < 10 && Directory.Exists(prof); i++) { try { Directory.Delete(prof, true); } catch (Exception) { Thread.Sleep(300); } }
+      }
+    }
+  }
+  static string CtlText(string dir, string pre, string err) {   // ce que l'IA lit : chemins des images et mesures
+    var sb = new StringBuilder(); if (err.Length > 0) sb.Append("ERREUR, la page ne s'affiche pas correctement : " + err + "\n");
+    foreach (string n in new string[] { "histoire", "gestes", "transitions" }) { string f = Path.Combine(dir, pre + "-" + n + ".png"); if (File.Exists(f)) sb.Append("- image " + n + " : " + f + "\n"); }
+    string m = Path.Combine(dir, pre + "-mesures.txt"); if (File.Exists(m)) sb.Append(Regex.Replace(File.ReadAllText(m, Encoding.UTF8), @"\n?SIG [^\n]*", "") + "\n");
+    return sb.ToString();
+  }
+  static string CtlOthers(string dir, string pre, string num) {   // autres phases dont les images ont changé depuis « avant »
+    try {
+      var A = new Dictionary<string, string>(); var bad = new List<string>();
+      foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(dir, "avant-mesures.txt")), @"SIG (\S+) (-?\d+)")) A[m.Groups[1].Value] = m.Groups[2].Value;
+      foreach (Match m in Regex.Matches(File.ReadAllText(Path.Combine(dir, pre + "-mesures.txt")), @"SIG (\S+) (-?\d+)")) { string v; if (m.Groups[1].Value != num && A.TryGetValue(m.Groups[1].Value, out v) && v != m.Groups[2].Value) bad.Add(m.Groups[1].Value); }
+      return bad.Count == 0 ? "Les autres phases n'ont pas changé.\n" : "ATTENTION, tu as aussi modifié d'autres phases, à remettre comme avant : " + string.Join(", ", bad.ToArray()) + "\n";
+    } catch (Exception) { return ""; }
+  }
+  static readonly string CtlLegend = "Planches (dôme vu de dessus, sommet au centre, instant en secondes au-dessus de chaque image) : histoire = 20 instants du début à la fin ; gestes = 4 moments, une ligne chacun, 8 images toutes les 0,2 s ; transitions = 10 images autour du début de la phase, puis 10 autour de sa fin.\n";
+  static string MixBackup(string root, string mixDir, string bk) {
+    try {
+      Directory.CreateDirectory(bk);
+      foreach (string f in Directory.GetFiles(mixDir)) { string n = Path.GetFileName(f); if (n == "fxmap.js" || n == "layers.js" || n == "layers-plan.json" || n == "events-plan.json" || n == "events-timing.json" || n == "curves.json" || n == "CONTEXT.md" || (n.StartsWith("descriptif-") && n.EndsWith(".txt") && !n.EndsWith(".bak.txt"))) File.Copy(f, Path.Combine(bk, n), true); }
+      File.Copy(Path.Combine(root, "show.template.html"), Path.Combine(bk, "show.template.html"), true); return "";
+    } catch (Exception ex) { return ex.Message; }
+  }
+  static void MixRestore(string root, string mixDir, string bk) {   // page cassée par l'IA : l'état d'avant revient, sa version est gardée dans <sauvegarde>/casse
+    string k = Path.Combine(bk, "casse"); Directory.CreateDirectory(k);
+    foreach (string n in new string[] { "fxmap.js", "layers.js", "show.template.html" }) { string src = Path.Combine(bk, n), dst = Path.Combine(n == "show.template.html" ? root : mixDir, n); if (!File.Exists(src)) continue; if (File.Exists(dst)) File.Copy(dst, Path.Combine(k, n), true); File.Copy(src, dst, true); }
+    foreach (string src in Directory.GetFiles(bk, "descriptif-*.txt")) { string dst = Path.Combine(mixDir, Path.GetFileName(src)); File.Copy(dst, Path.Combine(k, Path.GetFileName(src)), true); File.Copy(src, dst, true); }
+    string r; RunPsIn(root, "build.ps1", out r, "");
+  }
+  static string Brief(string root, string mixDir, int st) {
+    try {
+      string py = FindPyForAnalysis(root); if (py == null || !File.Exists(Path.Combine(mixDir, "analysis2.js"))) return "";
+      var psi = new System.Diagnostics.ProcessStartInfo(py, "\"" + Path.Combine(root, "tools", "phase-brief.py") + "\" \"" + mixDir + "\" " + (st / 60) + ":" + (st % 60).ToString("00"));
+      psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+      using (var p = System.Diagnostics.Process.Start(psi)) { var rd = p.StandardOutput.ReadToEndAsync(); if (!p.WaitForExit(60000)) { p.Kill(); return ""; } return p.ExitCode == 0 ? rd.Result.Replace("\r", "") : ""; }
+    } catch (Exception) { return ""; }
+  }
+  static void MarkDone(string mixDir, int st) {   // la page retire le rouge de la description (anim-a-jour.json, voir tools/anim-a-jour.py)
+    try {
+      string f = Path.Combine(mixDir, "anim-a-jour.json"), o = File.Exists(f) ? File.ReadAllText(f, Encoding.UTF8).Trim() : "{}"; if (!o.EndsWith("}")) o = "{}";
+      long ms = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; o = Regex.Replace(o, ",?\\s*\"" + st + "\"\\s*:\\s*\\d+", ""); o = Regex.Replace(o, "^\\{\\s*,", "{");
+      string h = o.Substring(0, o.Length - 1).TrimEnd(); File.WriteAllText(f, h + (h.EndsWith("{") ? "" : ", ") + "\"" + st + "\": " + ms + "}", new UTF8Encoding(false));
+    } catch (Exception) { }
+  }
+  static bool RunClaude(string root, string input, string model, out string result, out string error) {   // un échange avec Claude Code, dans la session en cours s'il y en a une
+    var args = new StringBuilder("-p --restricted --strict-mcp-config --tools \"Read,Edit,Write,Glob,Grep\" --permission-mode acceptEdits --output-format stream-json --verbose");
+    if (model.Length > 0) args.Append(" --model " + model);
+    if (_aiSession.Length > 0) args.Append(" --resume " + _aiSession);
+    args.Append(" --append-system-prompt \"Tu es lance par le prompteur d'ANIMADOME. Reponds en francais, en quelques phrases simples. Lis CLAUDE.md et le CONTEXT.md du mix avant d'agir. Tu n'as aucune commande : ne lance rien (ni build.ps1, ni veilleur) et ne modifie pas prompts-done.json, le serveur s'en charge apres ta reponse. Les scripts ne sont pas modifiables. Pour toute animation creee ou retouchee, applique l'ensemble de regles de dome-preview/docs/moteur-effets.md, section Dessiner avec les barres. Si la demande est ambigue ou impossible, dis-le au lieu de deviner.\"");
+    args.Append(" --disallowedTools \"Edit(**/*.ps1)\" \"Edit(**/*.bat)\" \"Edit(**/*.cmd)\" \"Edit(**/*.exe)\"");
+    var psi = new System.Diagnostics.ProcessStartInfo(FindClaude(), args.ToString()); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = RepoRoot(root); CleanEnv(psi);
+    string res = null; bool failed = false; var err = new StringBuilder();
+    try {
+      var p = new System.Diagnostics.Process(); p.StartInfo = psi;
+      p.OutputDataReceived += (s0, ev) => { if (ev.Data == null) return; if (ev.Data.Contains("\"type\":\"result\"")) { res = JsonString(ev.Data, "result"); failed = Regex.IsMatch(ev.Data, "\"is_error\"\\s*:\\s*true"); var sm = Regex.Match(ev.Data, "\"session_id\"\\s*:\\s*\"([0-9a-fA-F-]{36})\""); if (sm.Success) _aiSession = sm.Groups[1].Value; } else if (ev.Data.Contains("\"type\":\"assistant\"")) lock (_aiLines) { _aiLines.Add(ev.Data.Length > 4000 ? ev.Data.Substring(0, 4000) : ev.Data); if (_aiLines.Count > 60) _aiLines.RemoveAt(0); } };
+      p.ErrorDataReceived += (s0, ev) => { if (ev.Data != null && err.Length < 2000) err.AppendLine(ev.Data); };
+      p.Start(); _aiProc = p; p.BeginOutputReadLine(); p.BeginErrorReadLine();
+      byte[] b = Encoding.UTF8.GetBytes(input); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.Close(); p.WaitForExit();
+      result = res ?? ""; error = (res == null || failed || p.ExitCode != 0) ? (!string.IsNullOrEmpty(res) ? res : err.Length > 0 ? err.ToString().Trim() : "Claude Code s'est arrêté (prompt interrompu).") : "";
+      return error.Length == 0;
+    } finally { _aiProc = null; }
+  }
   static void AiWork(string root) {   // traite le plus ancien prompt en attente, tous mix confondus
     string mixes = Path.Combine(root, "mixes"), mixDir = null, line = null; long id = long.MaxValue;
     foreach (string d in Directory.GetDirectories(mixes)) {
-      string pj = Path.Combine(d, "prompts.jsonl"), dj = Path.Combine(d, "prompts-done.json"); if (!File.Exists(pj)) continue;
-      string done = File.Exists(dj) ? File.ReadAllText(dj, Encoding.UTF8) : "";
-      foreach (string l in File.ReadAllLines(pj, Encoding.UTF8)) { var m = Regex.Match(l, "\"id\"\\s*:\\s*(\\d+)"); long v; if (!m.Success || !long.TryParse(m.Groups[1].Value, out v)) continue; if (v < _aiSince || v >= id || _aiSeen.Contains(v) || done.Contains("\"" + v + "\"")) continue; id = v; line = l; mixDir = d; }
+      string pj = Path.Combine(d, "prompts.jsonl"), dj0 = Path.Combine(d, "prompts-done.json"); if (!File.Exists(pj)) continue;
+      string done0 = File.Exists(dj0) ? File.ReadAllText(dj0, Encoding.UTF8) : "";
+      foreach (string l in File.ReadAllLines(pj, Encoding.UTF8)) { var m = Regex.Match(l, "\"id\"\\s*:\\s*(\\d+)"); long v; if (!m.Success || !long.TryParse(m.Groups[1].Value, out v)) continue; if (v < _aiSince || v >= id || _aiSeen.Contains(v) || done0.Contains("\"" + v + "\"")) continue; id = v; line = l; mixDir = d; }
     }
     if (line == null) return;
-    string repo = RepoRoot(root), mix = Path.GetFileName(mixDir);
-    var args = new StringBuilder("-p --restricted --strict-mcp-config --tools \"Read,Edit,Write,Glob,Grep\" --permission-mode acceptEdits --output-format stream-json --verbose");
-    if (_aiSession.Length > 0) args.Append(" --resume " + _aiSession);
-    args.Append(" --append-system-prompt \"Tu es lance par le prompteur d'ANIMADOME. Reponds en francais, en quelques phrases simples. Lis CLAUDE.md et le CONTEXT.md du mix avant d'agir. Tu n'as aucune commande : ne lance rien (ni build.ps1, ni veilleur) et ne modifie pas prompts-done.json, le serveur s'en charge apres ta reponse. Les scripts ne sont pas modifiables. Si la demande est ambigue ou impossible, dis-le au lieu de deviner.\"");
-    args.Append(" --disallowedTools \"Edit(**/*.ps1)\" \"Edit(**/*.bat)\" \"Edit(**/*.cmd)\" \"Edit(**/*.exe)\"");
-    var psi = new System.Diagnostics.ProcessStartInfo(FindClaude(), args.ToString()); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = repo; CleanEnv(psi);
-    string result = null; bool failed = false; var err = new StringBuilder();
-    lock (_aiLines) { _aiLines.Clear(); } _aiError = ""; _aiText = JsonString(line, "text"); _aiCurrent = id; _aiSeen.Add(id);
+    string mix = Path.GetFileName(mixDir), kind = JsonString(line, "kind"), num = JsonString(line, "phaseNum"); var sm0 = Regex.Match(line, "\"phaseStart\"\\s*:\\s*(\\d+)"); int st = sm0.Success ? int.Parse(sm0.Groups[1].Value) : -1;
+    bool mk = kind == "create" && st >= 0, cl = kind == "clean" && st >= 0, ap = kind == "clean-apply" && st >= 0, art = mk || cl || ap;
+    string bkId = kind + "-" + id, bk = Path.Combine(mixDir, "clean", "backups", bkId), result, error;
+    _aiStop = false; lock (_aiLines) { _aiLines.Clear(); } _aiError = ""; _aiText = JsonString(line, "text"); _aiCurrent = id; _aiSeen.Add(id);
     try {
-      var p = new System.Diagnostics.Process(); p.StartInfo = psi;
-      p.OutputDataReceived += (s0, ev) => { if (ev.Data == null) return; if (ev.Data.Contains("\"type\":\"result\"")) { result = JsonString(ev.Data, "result"); failed = Regex.IsMatch(ev.Data, "\"is_error\"\\s*:\\s*true"); var sm = Regex.Match(ev.Data, "\"session_id\"\\s*:\\s*\"([0-9a-fA-F-]{36})\""); if (sm.Success) _aiSession = sm.Groups[1].Value; } else if (ev.Data.Contains("\"type\":\"assistant\"")) lock (_aiLines) { _aiLines.Add(ev.Data.Length > 4000 ? ev.Data.Substring(0, 4000) : ev.Data); if (_aiLines.Count > 60) _aiLines.RemoveAt(0); } };
-      p.ErrorDataReceived += (s0, ev) => { if (ev.Data != null && err.Length < 2000) err.AppendLine(ev.Data); };
-      p.Start(); _aiProc = p; p.BeginOutputReadLine(); p.BeginErrorReadLine();
-      byte[] input = Encoding.UTF8.GetBytes("Prompt envoye depuis la page (mix " + mix + ", dossier dome-preview/mixes/" + mix + "). Champs : phaseStart / t = secondes, view = vue affichee (simple contexte).\n" + line + "\n");
-      p.StandardInput.BaseStream.Write(input, 0, input.Length); p.StandardInput.Close();
-      p.WaitForExit();
-      if (result == null || failed || p.ExitCode != 0) { _aiError = (result != null && result.Length > 0) ? result : err.Length > 0 ? err.ToString().Trim() : "Claude Code s'est arrêté (prompt interrompu)."; lock (_aiLines) { } _aiCurrent = 0; return; }
-      RunPsIn(root, "build.ps1", out result, result);
+      var input = new StringBuilder("Prompt envoye depuis la page (mix " + mix + ", dossier dome-preview/mixes/" + mix + "). Champs : phaseStart / t = secondes, view = vue affichee (simple contexte).\n" + line + "\n"); bool vu = false;
+      if (art) {
+        if (mk || cl) _aiSession = "";   // une session neuve par phase
+        string be = MixBackup(root, mixDir, bk); input.Append(be.Length == 0 ? "\nSauvegarde faite par le serveur : clean/backups/" + bkId + " (champ « backup » du rapport : " + bkId + ").\n" : "\nSauvegarde impossible (" + be + ") : signale-le.\n");
+        input.Append("\n===== REGLES A APPLIQUER =====\n" + DocSection(root, "Dessiner avec les barres") + "\n"); if (!mk) input.Append("\n" + DocSection(root, "Nettoyer une phase") + "\n");
+        string br = Brief(root, mixDir, st); if (br.Length > 0) input.Append("\n===== FICHE DE LA PHASE (son, coups forts, stems et cotes) =====\n" + br + "\n");
+        AiNote("Je regarde la phase telle qu'elle est aujourd'hui…"); string e0 = Controle(root, mix, st.ToString(), bk, "avant"); vu = e0.Length == 0;
+        input.Append("\n===== LA PHASE AUJOURD'HUI : ouvre ces images avec Read avant de decider =====\n" + CtlLegend + CtlText(bk, "avant", e0));
+        if (mk || ap) input.Append(vu ? "\nApres ta reponse, le serveur reconstruit la page et te montre le resultat en images et en mesures : tu pourras corriger.\n" : "\nLe serveur ne pourra pas te montrer le resultat : dis-le dans ta reponse.\n");
+      }
+      if (_aiStop) { _aiError = "Interrompu."; return; }
+      if (!RunClaude(root, input.ToString(), art ? "opus" : "", out result, out error)) { _aiError = error; if (!(mk || ap)) return; }
+      string first = result, note = ""; RunPsIn(root, "build.ps1", out result, result); bool coupe = error.Length > 0;
+      if ((mk || ap) && vu) {
+        int max = mk ? 3 : 2; bool bon = false; string e1 = "", autres = "";
+        for (int i = 1; i <= max + 1; i++) {   // dernier tour : contrôle seul, pour ne jamais laisser une page cassée
+          if (i <= max && !coupe) AiNote("Contrôle " + i + " : je regarde le résultat…");
+          Thread.Sleep(1500); string pre = "apres-" + i; e1 = Controle(root, mix, st.ToString(), bk, pre); autres = e1.Length == 0 ? CtlOthers(bk, pre, num) : "";
+          if (i > max || coupe || _aiStop) break;
+          string q = "CONTROLE " + i + " sur " + max + ". Voici la phase apres tes changements ; ouvre ces images avec Read et compare-les aux images « avant ».\n" + CtlText(bk, pre, e1) + autres + (mk ?
+            "\nVerifie point par point : chaque chose nommee dans le texte se reconnait sans lire le texte ; les couleurs sont celles du texte ; le debut, le milieu et la fin different si le texte dit que ca evolue ; ni dome vide, ni grille ou tout brille pareil ; un effet neuf se voit vraiment ; les transitions sont continues ; aucune erreur, aucune image invalide." :
+            "\nVerifie point par point : chaque probleme confirme est corrige ; les transitions sont continues ; la lumiere moyenne reste proche d'avant ; aucun effet ni event n'a disparu ; aucune erreur, aucune image invalide.") +
+            "\nSi quelque chose ne va pas, corrige-le maintenant dans les fichiers et dis en une ou deux phrases ce que tu as change. Si tout est juste, ne modifie rien et commence ta reponse par le mot CONFORME.\n";
+          string r2; if (!RunClaude(root, q, "opus", out r2, out error)) { coupe = true; note = "\n⚠ Contrôle interrompu : " + error; RunPsIn(root, "build.ps1", out q, ""); continue; }
+          if (r2.TrimStart().StartsWith("CONFORME") && e1.Length == 0 && !autres.StartsWith("ATTENTION")) { bon = true; note += "\nContrôle " + i + " : conforme." + r2.TrimStart().Substring(8).TrimStart('.', ' ', ':', '\n').Insert(0, " "); break; }
+          note += "\nContrôle " + i + " : " + r2.Trim(); RunPsIn(root, "build.ps1", out q, "");
+        }
+        if (e1.Length > 0) { MixRestore(root, mixDir, bk); _aiError = "La page ne s'affichait plus après ces changements : l'état d'avant a été remis (" + e1.Split('\n')[0] + ")."; return; }
+        if (autres.StartsWith("ATTENTION")) note += "\n⚠ D'autres phases ont changé aussi (" + autres.Substring(autres.LastIndexOf(':') + 1).Trim() + ") : à vérifier, ou à reprendre dans la sauvegarde clean/backups/" + bkId + ".";
+        if (!bon && !coupe) note += "\n⚠ Dernières corrections non relues par l'IA : à juger à l'œil.";
+      } else if (coupe) return;
+      if (mk && !_aiStop && !coupe) MarkDone(mixDir, st);
+      _aiError = coupe ? _aiError : ""; result = (result + note).Trim(); if (result.Length == 0) result = first;
       string dj = Path.Combine(mixDir, "prompts-done.json"); string done = File.Exists(dj) ? File.ReadAllText(dj, Encoding.UTF8).Trim().TrimStart('﻿') : "{}";
       if (!done.EndsWith("}")) done = "{}";
       string head = done.Substring(0, done.Length - 1).TrimEnd(); string sum = result.Length > 300 ? result.Substring(0, 300) : result;
@@ -619,6 +739,17 @@ public static class Srv {
     var q = c.Request.QueryString; string act = CleanName(q["do"], "list"), mix = CleanName(q["mix"], ""), ff = FindFfmpeg();
     if (act == "run") return "KO action refusée";
     var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "ambi.ps1") + "\" -Do " + act + (mix.Length > 0 ? " -Mix " + mix : "") + (ff != null ? " -Ffmpeg \"" + ff + "\"" : "") + (CleanName(q["user"], "").Length > 0 ? " -User " + CleanName(q["user"], "") : ""));
+    psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.StandardOutputEncoding = Encoding.UTF8;
+    using (var p = System.Diagnostics.Process.Start(psi)) {
+      byte[] body; using (var ms = new MemoryStream()) { c.Request.InputStream.CopyTo(ms); body = ms.ToArray(); }
+      p.StandardInput.BaseStream.Write(body, 0, body.Length); p.StandardInput.Close();
+      string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(300000); return o.Trim();
+    }
+  }
+  static string Purge(HttpListenerContext c, string root) {   // « Purger les fichiers inutilisés » : toute la logique est dans tools/purge.ps1 (aperçu, puis corbeille)
+    var q = c.Request.QueryString; string act = CleanName(q["do"], "list"), mix = CleanName(q["mix"], ""); if (mix.Length == 0 || (act != "list" && act != "go")) return "KO requête refusée";
+    if (act == "go" && Busy()) return "KO une analyse ou une conversion est en cours";
+    var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "purge.ps1") + "\" -Do " + act + " -Mix " + mix);
     psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.StandardOutputEncoding = Encoding.UTF8;
     using (var p = System.Diagnostics.Process.Start(psi)) {
       byte[] body; using (var ms = new MemoryStream()) { c.Request.InputStream.CopyTo(ms); body = ms.ToArray(); }
@@ -719,8 +850,17 @@ public static class Srv {
       if (ap == "/api/quit") { string qr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO" : "ok"; byte[] qb = Encoding.UTF8.GetBytes(qr); c.Response.OutputStream.Write(qb, 0, qb.Length); c.Response.Close(); if (qr == "ok") { new Thread(() => { Thread.Sleep(300); Environment.Exit(0); }).Start(); } return; }
       if (ap == "/api/ai-status") { bool aiAlive = _aiOn; try { string hb = Path.Combine(root, ".ai-alive"); if (!aiAlive && File.Exists(hb)) aiAlive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hb)).TotalSeconds < 90; } catch (Exception) { } byte[] aib = Encoding.UTF8.GetBytes(aiAlive ? "1" : "0"); c.Response.ContentType = "text/plain"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = aib.Length; c.Response.OutputStream.Write(aib, 0, aib.Length); c.Response.Close(); return; }   // une IA est « branchée » tant que le veilleur watch-requests.ps1 a donné signe de vie (fichier .ai-alive) il y a moins de 90 s
       if (ap == "/api/tools-status" || ap == "/api/tool-install" || ap == "/api/tool-install-status") { string tr = c.Request.Headers["X-Animadome"] != "1" ? "KO requête refusée" : ap == "/api/tools-status" ? ToolsStatus(root) : ap == "/api/tool-install" ? (c.Request.HttpMethod == "POST" ? ToolInstall(root, c.Request.QueryString["tool"]) : "KO POST requis") : ToolInstallStatus(); byte[] tb = Encoding.UTF8.GetBytes(tr); c.Response.ContentType = (tr.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = tb.Length; c.Response.OutputStream.Write(tb, 0, tb.Length); c.Response.Close(); return; }
+      if (ap == "/api/purge") { string pr; try { pr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : Purge(c, root); } catch (Exception exp) { pr = "KO " + exp.Message; } byte[] prb = Encoding.UTF8.GetBytes(pr); c.Response.ContentType = "text/plain; charset=utf-8"; c.Response.ContentLength64 = prb.Length; c.Response.OutputStream.Write(prb, 0, prb.Length); c.Response.Close(); return; }
       if (ap.StartsWith("/api/rec-")) { string rr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : RecHandle(c, ap, root); byte[] rrb = Encoding.UTF8.GetBytes(rr); c.Response.ContentType = (ap == "/api/rec-status" ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.ContentLength64 = rrb.Length; c.Response.OutputStream.Write(rrb, 0, rrb.Length); c.Response.Close(); return; }
       if (ap == "/api/yt") { string yr; try { yr = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : Yt(c, root); } catch (Exception ex1) { yr = "KO erreur : " + ex1.Message; } byte[] yb = Encoding.UTF8.GetBytes(yr); c.Response.ContentType = (yr.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = yb.Length; c.Response.OutputStream.Write(yb, 0, yb.Length); c.Response.Close(); return; }
+      if (ap == "/api/controle" || ap == "/api/controle-lancer") {   // images d'une phase pour l'IA ; « lancer » : appelé par tools/controle.ps1 (IA extérieure)
+        string kr; try {
+          if (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") kr = "KO requête refusée"; else if (ap == "/api/controle") kr = CtlReceive(c);
+          else { string kx = c.Request.QueryString["mix"] ?? "", ks = c.Request.QueryString["phase"] ?? "", kn = c.Request.QueryString["nom"] ?? "", kd = Path.Combine(root, "mixes", kx);
+            if (!Regex.IsMatch(kx, "^[A-Za-z0-9_-]{1,40}$") || !Regex.IsMatch(ks, "^\\d{1,5}$") || !Regex.IsMatch(kn, "^[a-z0-9-]{1,30}$") || !Directory.Exists(kd)) kr = "KO paramètres"; else { kd = Path.Combine(kd, "clean", "backups", "controle-" + ks); string ke = Controle(root, kx, ks, kd, kn); kr = CtlText(kd, kn, ke) + (kn == "avant" ? "" : CtlOthers(kd, kn, "")); } }
+        } catch (Exception kex) { kr = "KO " + kex.Message; }
+        byte[] kb = Encoding.UTF8.GetBytes(kr); c.Response.ContentType = "text/plain; charset=utf-8"; c.Response.ContentLength64 = kb.Length; c.Response.OutputStream.Write(kb, 0, kb.Length); c.Response.Close(); return;
+      }
       if (ap == "/api/ai") { string ar; try { ar = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : Ai(c.Request.QueryString["do"] ?? "status", root); } catch (Exception ex2) { ar = "KO erreur : " + ex2.Message; } byte[] arb = Encoding.UTF8.GetBytes(ar); c.Response.ContentType = (ar.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = arb.Length; c.Response.OutputStream.Write(arb, 0, arb.Length); c.Response.Close(); return; }
       if (ap == "/api/upload") {
         string up = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : UploadFile(c, root, c.Request.QueryString["mix"], c.Request.QueryString["kind"], c.Request.QueryString["name"], c.Request.QueryString["reset"] == "1");
