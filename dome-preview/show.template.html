@@ -12,11 +12,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@800;900&display=swap" rel="stylesheet">
 <style>
-  :root { --domeH0:calc(100vh - clamp(80px,10vh,130px) + 54px - var(--hdr) - 96px - 2*clamp(14px,2.6vh,36px) - clamp(8px,3vh,36px) - var(--tlExtra,0px) - var(--tlExtra2,0px)); --domeH:var(--domeH0); --hdr:clamp(24px,3.1vw,56px); --bg:#0b0b10; --fg:#dcdce4; --mut:#8a8a9a; --panel:#15151d; --line:#2a2a38; --acc:#ff7a2f; --ev:#7fd4ff; }
+  :root { --domeH0:calc(100vh - clamp(80px,10vh,130px) + 54px - var(--hdr) - 96px - 2*clamp(4px,.8vh,12px) - 8px - clamp(8px,3vh,36px) - var(--tlExtra,0px) - var(--tlExtra2,0px) + var(--slack,0px)); --domeH:var(--domeH0); --hdr:clamp(24px,3.1vw,56px); --bg:#0b0b10; --fg:#dcdce4; --mut:#8a8a9a; --panel:#15151d; --line:#2a2a38; --acc:#ff7a2f; --ev:#7fd4ff; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,sans-serif; display:flex; flex-direction:column; align-items:center; padding:10px 16px 10px; }
   .wrap { width:100%; max-width:2400px; }
-  header { margin:clamp(14px,2.6vh,36px) 0; position:relative; z-index:50; display:flex; justify-content:center; align-items:center; gap:12px; flex-wrap:wrap; }
+  header { margin:clamp(4px,.8vh,12px) 0; position:relative; z-index:50; display:flex; justify-content:center; align-items:center; gap:12px; flex-wrap:wrap; }
   h1 { display:flex; justify-content:space-between; width:42vw; max-width:42vw; margin:0 auto; font-family:"Orbitron","Eurostile","Bank Gothic","Trebuchet MS",Impact,sans-serif; font-weight:900; font-size:var(--hdr); line-height:1; white-space:nowrap;
        background:var(--tg,linear-gradient(90deg,#b9a8d6,#e8e8f0)); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 0 12px #ffffff14); }
   #dome3d { position:absolute; left:0; top:0; width:100%; height:100%; display:none; z-index:1; touch-action:none; background:#000; }
@@ -96,12 +96,13 @@
   /* Cinematic : pas de filet au-dessus de « Réglages enregistrement » */
   #vidPanel details[data-sec="fmt"] { border-top:0 !important; padding-top:0 !important; }
   /* Cinematic : les calques de la vue 2D / 3D ne doivent jamais apparaître derrière la vidéo (fenêtre réduite) */
-  body.cineOn #dome, body.cineOn #dome3d, body.cineOn #info, body.cineOn #fxBanner, body.cineOn #pickTip, body.cineOn #geoOv { visibility:hidden !important; }
+  body.cineOn #dome, body.cineOn #dome3d, body.cineOn #lbl3d, body.cineOn #info, body.cineOn #fxBanner, body.cineOn #pickTip, body.cineOn #geoOv { visibility:hidden !important; }
   .domewrap { position:relative; flex:none; display:block; line-height:0; }
   #vidPanel.emb { position:relative!important; left:auto!important; right:auto!important; top:auto!important; bottom:auto!important; width:auto!important; grid-template-columns:1fr 1fr; gap:14px; align-content:start; flex:1 1 0; min-height:0; overflow-y:auto; padding:2px 4px; text-shadow:none!important; pointer-events:auto!important; line-height:1.4; }
   #vidPanel.emb > div { width:auto!important; position:static!important; pointer-events:auto; }
   #vidPanel.emb #vpR { border-left:2px solid rgba(255,255,255,.22); padding-left:14px; }   /* démarcation nette entre la colonne de gauche (format, enregistrement) et celle de droite (fond, effets) */
   body.cineOn #vsub { display:none!important; }
+  body.cineOn .domewrap > .ovL{top:0;left:0;right:0;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 14px}
   /* Cinematic plein écran (F11) : toute l'interface s'efface après 4 s sans mouvement de souris et revient au moindre mouvement ; seule la vidéo reste. (Dans la fenêtre normale, l'interface reste affichée.) */
   body.cineOn header, body.cineOn .rightcol, body.cineOn #tl, body.cineOn #tlSep, body.cineOn #keys, body.cineOn #ovL, body.cineOn #cineFps, body.cineOn #chkBadge, body.cineOn #ctxBadge { transition:opacity .5s; }
   body.cineOn.cineIdle header, body.cineOn.cineIdle .rightcol, body.cineOn.cineIdle #tl, body.cineOn.cineIdle #tlSep, body.cineOn.cineIdle #keys, body.cineOn.cineIdle #ovL, body.cineOn.cineIdle #cineFps, body.cineOn.cineIdle #chkBadge, body.cineOn.cineIdle #ctxBadge, body.cineOn.cineIdle #splitH, body.cineOn.cineIdle #splitV { opacity:0 !important; pointer-events:none !important; }
@@ -194,7 +195,7 @@
       <p class="ph-edit ph-son" id="phSon" contenteditable="plaintext-only" spellcheck="false" data-ph="Son : analyse audio…" title="Partie son (italique) – cliquer pour modifier"></p>
       <div class="save" id="saveState"></div>
       </div>
-      <div id="liveLines"><div id="evSep"></div><div id="evTitle"><span id="evHint">clic : voir dans la timeline · Ctrl+clic : solo temporaire</span></div><div id="evChips"></div></div>   <!-- sous-étapes et events : toujours visibles, juste au-dessus du prompteur (hors de la zone qui défile) -->
+      <div id="liveLines"><div id="evSep"></div><div id="evTitle"><span id="evHint">clic sur un event : voir dans la timeline · Ctrl+clic sur l’event : solo temporaire</span></div><div id="evChips"></div></div>   <!-- sous-étapes et events : toujours visibles, juste au-dessus du prompteur (hors de la zone qui défile) -->
       
       <div class="promptbox">
         <div id="pGrip" title="Glisser : agrandir / réduire le prompteur · double-clic : taille normale"></div>
@@ -210,7 +211,8 @@
     <button id="play">▶ Lecture</button>
     <button id="next" title="Phase suivante (] ou ↑)">⏭</button><button id="loopBtn" class="chip" title="Boucler la phase en cours (L)" aria-pressed="false" style="padding:8px 18px;font-size:14px">⟲ Loop da Phase</button>
     <label class="vol" title="Volume" style="display:flex;align-items:center;gap:8px;color:var(--mut);font-size:18px;margin-left:14px">🔊<input type="range" id="vol" min="0" max="1" step="0.01" value="1" style="width:130px;accent-color:#ff9f45"></label>
-  </div><div class="stemChk"><button class="chip" id="stemsBtn" aria-pressed="true" title="Stems : affiche les coches des stems disponibles (activé) ou les décoche toutes et les cache (désactivé) — raccourci S" style="padding:3px 12px;font-size:12px">Stems</button><span id="stemList" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;align-items:center"></span></div></div></div>
+    <button class="chip" id="stemsBtn" aria-pressed="true" title="Stems : affiche les coches des stems disponibles (activé) ou les décoche toutes et les cache (désactivé) — raccourci S" style="padding:3px 12px;font-size:12px">Stems</button>
+  </div><div class="stemChk"><span id="stemList" style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;align-items:center"></span></div></div></div>
     </div>
   </div>
 
@@ -222,6 +224,117 @@
 </div>
 
 <script src="mixes.js"></script>
+<style>
+  /* barre de l'ambisonie : passe à la ligne au lieu de déborder de la vue */
+  body #ambiBar{flex-wrap:wrap!important;width:max-content;max-width:100%} body #ambiCtl{flex-wrap:wrap!important;justify-content:center}
+  .domewrap .ovL,.domewrap .geoOv,.domewrap #ambiBar,.domewrap #pickTip{zoom:var(--ovz,1)}
+  .domewrap:has(#ambiCtl[style*="flex"]) #pickTip{bottom:40px!important}   /* l'encart RGB remonte au-dessus de la barre d'ambisonie */
+  /* bandeau du haut : une seule ligne centrée sur le titre (mix, audio, suppression | titre | version, publish, update à droite) */
+  header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;align-self:stretch;gap:12px}
+  header h1{grid-column:2;grid-row:1;justify-self:center;max-width:calc(100% - 24px)}   /* toujours au milieu de l'espace entre « Suppr. fichiers inutiles » et la version */
+  header .mixcol{grid-column:1;grid-row:1;justify-self:start;position:static;transform:none;flex-direction:row;align-items:center;gap:8px}
+  header .mixcol #btnAudio{align-self:center;margin-left:0!important;padding:5px 12px;border-radius:12px}
+  header .verbar{grid-column:3;grid-row:1;justify-self:end;position:static;transform:none;align-items:flex-end}
+  header .verbar > div > div:first-child{flex-direction:row!important;align-items:center!important;gap:8px!important}
+  header .verbar .pubpanel{left:auto;right:0}
+  /* onglet JOURNAL : le journal des animations de la phase (interrupteurs, events) a son propre onglet */
+  .side:not(.logmode) > #liveLines, .side:not(.logmode) > #liveGrip{display:none!important}
+  .side.logmode > #descIntro, .side.logmode > #cleanBox, .side.logmode > #textBlock, .side.logmode > #liveGrip, .side.logmode #phBtns{display:none!important}
+  .side.logmode > #liveLines{display:block!important;flex:1 1 0!important;height:auto!important;min-height:0!important;overflow-y:auto}
+  /* bandeau « View » : au-dessus du visualiseur, jamais par-dessus */
+  body:not(.cineOn) .domewrap{display:flex;flex-direction:column;align-items:center}
+  body:not(.cineOn) .domewrap > .ovL{order:-1;align-self:stretch;position:static;flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:0 0 4px;width:0;min-width:100%;box-sizing:border-box}   /* width:0 + min-width : le bandeau suit la largeur du dôme sans l'élargir */
+  body:not(.cineOn) .domewrap > #dome{height:calc(var(--domeH) - var(--ovH,0px));min-height:calc(320px - var(--ovH,0px))}
+  body:not(.cineOn) .domewrap > .geoOv{top:calc(var(--ovH,0px) + 6px)}
+  #ledOv{position:absolute;top:calc(var(--ovH,0px) + 6px);left:1.5%;z-index:5;zoom:var(--ovz,1);line-height:1.4;padding-top:21px} body.cineOn #ledOv,body.cmpOn #ledOv{display:none} #ledOv .ledsel{display:flex;flex-direction:column;align-items:flex-start;gap:3px;font-size:12px;color:var(--mut)} #ledOv .ledsel select{font-size:11px;padding:0 2px;height:19px} #geoMain > #numRow{justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
+  /* lecture : Vue Piste, transport, Loop, volume et Stems sur une seule ligne ; les coches des stems restent en dessous */
+  .timerow .bar{flex-wrap:nowrap;white-space:nowrap}
+  @media (max-width:1400px){ .timerow .bar{gap:4px!important} .timerow .vol{margin-left:2px!important;gap:4px!important} .timerow .vol input{width:64px!important} .timerow .bar #phaseBtn,.timerow .bar #loopBtn{padding:4px 8px!important;font-size:11px!important} .timerow .bar #stemsBtn{font-size:11px!important;padding:3px 8px!important} #play{min-width:80px} }
+  #aiConnect .aiWarn{margin-left:6px;vertical-align:-3px;cursor:inherit}
+  body:not(.cineOn) .domewrap > .f5Hint{top:calc(var(--ovH,0px) + 6px)} body:not(.cineOn) .domewrap:has(> #geoOv.on) > .f5Hint{display:none}
+  /* vue GéoLists : les listes à gauche et à droite du dôme (jamais par-dessus), Pairs / Impairs centrés au-dessus ; pas d'ambisonie ici */
+  body:not(.cineOn) .domewrap:has(> #geoOv.on){display:grid;grid-template-columns:auto auto auto;grid-auto-rows:min-content;column-gap:4px;row-gap:2px;background:#000;border-radius:8px}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) > .ovL{grid-column:1/-1;grid-row:1;background:var(--bg)}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) > #dome{grid-column:2;grid-row:3/span 13;align-self:start;height:calc(var(--domeH) - var(--ovH,0px) - 60px);min-height:calc(260px - var(--ovH,0px))}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) > #geoOv, body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoMain, body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar{display:contents}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoPar{grid-column:2;grid-row:2;justify-content:center;line-height:1.4;padding-top:4px}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #gtClear{grid-column:3;grid-row:2;justify-self:end;margin:4px 4px 0 0;line-height:1.4}
+  /* à gauche les listes globales (10 barres et plus par forme, de la plus large à la plus fine), à droite les locales ; une liste nouvelle tombe à droite */
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip{grid-column:3;align-self:center;justify-self:stretch;margin:0 4px;line-height:1.4;font-size:clamp(10px,1.85vh,14px)!important;padding:1px 9px!important}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Moitiés"]{grid-column:1;grid-row:3}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Anneaux"]{grid-column:1;grid-row:4}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Quartiers"]{grid-column:1;grid-row:5}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="StarsB"]{grid-column:1;grid-row:6}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="StarsC"]{grid-column:1;grid-row:7}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="StarsA"]{grid-column:1;grid-row:8}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="BigTris"]{grid-column:1;grid-row:9}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Hexas"]{grid-column:1;grid-row:10}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="nGonesB"]{grid-column:1;grid-row:11}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="nGonesC"]{grid-column:1;grid-row:12}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="nGonesA"]{grid-column:1;grid-row:13}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Circles"]{grid-column:1;grid-row:14}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Pentas"]{grid-column:1;grid-row:15}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="TrisMoy"]{grid-column:3;grid-row:3}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="SpiralesA"]{grid-column:3;grid-row:4}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="SpiralesB"]{grid-column:3;grid-row:5}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="LinesB"]{grid-column:3;grid-row:6}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="CrossB"]{grid-column:3;grid-row:7}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="CrossA"]{grid-column:3;grid-row:8}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Losanges"]{grid-column:3;grid-row:9}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="LinesA"]{grid-column:3;grid-row:10}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="TRIs"]{grid-column:3;grid-row:11}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoBar > .chip[data-key="Rayons"]{grid-column:3;grid-row:12}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #geoPar .chip{font-size:13px!important;padding:4px 16px!important}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) > #fxBanner{left:0!important;right:0!important;max-width:none!important;bottom:7px!important;text-align:center}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on){padding-bottom:34px}   /* le nom de la liste a sa bande, sous le dôme */
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #gtClear{zoom:var(--ovz,1)}
+  body:not(.cineOn) .domewrap:has(> #geoOv.on) #ambiBar{display:none!important}
+  /* JOURNAL aéré : une carte par couche (base, secondaire, events), interrupteur au-dessus de ses animations */
+  .side:not(.logmode) > #logIntro{display:none}
+  .side.logmode #evTitle{display:flex;justify-content:center;text-align:center;margin:2px 0 6px}
+  .side.logmode #evChips{gap:14px}
+  .side.logmode .evrow{flex-direction:column;align-items:stretch;gap:10px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid #6a6a86;border-radius:8px;background:#ffffff06}
+  .side.logmode .evrow .laysw{align-self:flex-start;width:auto;min-width:160px}
+  .side.logmode .evrow .evrc{min-height:20px;padding-left:2px}
+  .side.logmode .evrow .evrc:empty::before{content:'aucune dans cette phase';opacity:.45;font-size:.75em}
+  @media (max-height:700px){ .side.logmode #evTitle{margin:0} .side.logmode #evChips{gap:6px;padding-top:2px}
+    .side.logmode .evrow{flex-direction:row;align-items:center;gap:12px;padding:5px 10px}
+    .side.logmode .evrow .laysw{align-self:center;min-width:136px} .side.logmode .evrow .evrc{gap:5px 10px} }
+  /* les trois boutons de phase restent sur une ligne : ils rétrécissent avec la colonne */
+  #phTitleRow{container-type:inline-size} #phHead #phBtns{flex-wrap:nowrap; gap:min(6px,1.2cqw)} #phHead #phBtns .chip{white-space:nowrap; min-width:0; font-size:min(12px,2.35cqw); padding-left:.8em; padding-right:.8em}
+  #phHead #phBtns{justify-content:center} #phHead #phMix{width:100%} #phHead #phMixTxt{width:100%;text-align:center} #phHead #phMixTxt .phNm{text-align:center}
+  .side > .tabs{margin-bottom:0} .side .tab-intro{margin-top:0;border-top:0;border-radius:0 0 8px 8px}   /* cadres explicatifs : la ligne des onglets leur sert de bord haut */
+  .side > #evIntro,.side > #ytIntro,.side > #ambiIntro{display:none!important}   /* hors de la zone qui défile : même largeur que les onglets */
+  .side.eventmode > #evIntro#evIntro,.side.ytmode > #ytIntro#ytIntro,.side.ambimode > #ambiIntro#ambiIntro{display:block!important}
+  .side #evHint{font-size:13px}
+  /* prompteur : seulement avec une IA connectée (le bouton « Connecter l'IA » reste) */
+  body:not(.aiOn) .promptbox #promptIn, body:not(.aiOn) .promptbox #pGrip, body:not(.aiOn) .promptbox #promptState, body:not(.aiOn) .promptbox > .aiWarn{display:none!important}
+  body:not(.aiOn) .promptbox{margin-top:6px;padding-top:6px}
+  .promptbox #promptIn{padding-right:30px}
+  /* fenêtre basse : le panneau défile et le prompteur reste collé en bas, donc toujours accessible */
+  @media (max-height:700px){
+    body:not(.cineOn) .side{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#3a3a48 transparent}
+    body:not(.cineOn) .side > .promptbox{position:sticky!important;bottom:-8px;z-index:5;background:var(--panel);margin-top:4px;padding:4px 0 6px}
+    .side #liveLines{min-height:60px}
+    .side #promptIn{height:46px}
+  }
+  /* petits écrans (portable, échelle Windows 150 %) : tout est resserré */
+  @media (max-width:1400px), (max-height:700px){
+    body{padding:6px 10px}
+    header{margin:0 0 2px}
+    h1{width:34vw;max-width:34vw;font-size:calc(var(--hdr)*.8)}
+    .mixcol{gap:3px} .mixcol .mixTop{font-size:14px} .mixcol .mixTop select{font-size:13px;padding:2px 8px}
+    .mixcol .chip{font-size:10px;padding:2px 8px}
+    .mixcol #btnAudio{font-size:10px;padding:3px 8px}
+    .f5Hint{display:none!important}
+    .stage{margin-top:4px;gap:10px}
+    .stage .chip{font-size:10px;padding:2px 7px;letter-spacing:0}
+    .stage .domewrap .chip{font-size:11px}
+    .stage .chip.vue{font-size:12px;padding:4px 10px;min-width:74px}
+    .side [id^="tab"]{font-size:11px;padding:4px}
+    .timerow #prev,.timerow #play,.timerow #next{font-size:12px;padding:5px 12px}
+  }
+</style>
 <style>html.cineBoot body>*{visibility:hidden} html.cineBoot body>#cine{visibility:visible} html.cineBoot,html.cineBoot body{background:#000}</style>
 <script>
 try{ if(!/recjob=/.test(location.search)&&localStorage.getItem('animadome.cine')==='1'){ document.documentElement.classList.add('cineBoot'); setTimeout(function(){ document.documentElement.classList.remove('cineBoot'); },4000); } }catch(e){}   /* Cinematic était ouvert avant le rechargement : l’interface reste masquée jusqu’à ce que la vue soit prête (pas d’éclair de vue 2D) */
@@ -237,7 +350,7 @@ try{ if(!/recjob=/.test(location.search)&&localStorage.getItem('animadome.cine')
 (function(){ let slug=new URLSearchParams(location.search).get('mix'); try{ slug=slug||localStorage.getItem('animadomeMix'); }catch(e){}
   const m=window.MIXES.find(x=>x.slug===slug)||window.MIXES[0]; window.MIX=m; try{ localStorage.setItem('animadomeMix',m.slug); }catch(e){}
   window.mixPath=n=>(m.dir==='.'?'':m.dir+'/')+n;
-  const vr=(new URLSearchParams(location.search).get('variant')||'').replace(/[^\w-]/g,''); window.VARIANT=vr;   /* comparatif : ?variant=nom charge fxmap.js et layers.js depuis variants/<nom>/ */
+  const vr=(new URLSearchParams(location.search).get('variant')||'').replace(/[^\w-]/g,''); window.VARIANT=vr; window.EMBED=/[?&]embed=1/.test(location.search);   /* copie affichée dans l'onglet COMPARER : ne mémorise rien, temps imposé par la page hôte */   /* comparatif : ?variant=nom charge fxmap.js et layers.js depuis variants/<nom>/ */
   for(const f of ['features.js','beats.js','gut.js','stems.js','voix.js','positions.js','fxmap.js','layers.js']) document.write('<script src="'+window.mixPath((vr&&(f==='fxmap.js'||f==='layers.js')?'variants/'+vr+'/':'')+f)+'"><\/script>'); })();
 </script>
 <script>
@@ -2895,12 +3008,16 @@ function eventBankRefresh(){ const box=document.getElementById('eventList'); if(
     det.addEventListener('toggle',()=>{ open[c]=det.open; try{ localStorage.setItem('animadome.evCatOpen',JSON.stringify(open)); }catch(e){} }); box.appendChild(det); });
   if(nHidden){ const b=document.createElement('button'); b.className='chip'; b.textContent='Réafficher les '+nHidden+' event'+(nHidden>1?'s':'')+' retiré'+(nHidden>1?'s':'')+' de la banque'; b.onclick=()=>{ evSaveHidden(new Set()); eventBankRefresh(); }; box.appendChild(b); } }
 (function buildEventBank(){ const side=document.querySelector('.side'); if(!side) return; const et=document.createElement('div'); et.id='eventTools'; et.hidden=true;
-  et.innerHTML='<div class="tab-intro">Tous les events du mix : règle-les et ajoute-les à la timeline.</div><div id="eventList"></div>'; side.appendChild(et); })();/* ---------- Onglets DESCRIPTIF / EFFECTS BANK / EVENT BANK (panneau de droite) ---------- */
-function syncTabs(){ document.getElementById('tabDesc').classList.toggle('on',!eventView); document.getElementById('tabEvent').classList.toggle('on',eventView); }
+  et.innerHTML='<div id="eventList"></div>'; side.appendChild(et); { const ei=document.createElement('div'); ei.id='evIntro'; ei.className='tab-intro'; ei.textContent='Tous les events du mix : règle-les et ajoute-les à la timeline.'; side.insertBefore(ei,et); } })();/* ---------- Onglets DESCRIPTIF / EFFECTS BANK / EVENT BANK (panneau de droite) ---------- */
+function syncTabs(){ const lg=!!document.querySelector('.side.logmode'); document.getElementById('tabDesc').classList.toggle('on',!eventView&&!lg); const tj=document.getElementById('tabLog'); if(tj) tj.classList.toggle('on',lg); document.getElementById('tabEvent').classList.toggle('on',eventView); }
 (function buildTabs(){ const side=document.querySelector('.side'); if(!side) return;
-  const tabs=document.createElement('div'); tabs.className='tabs'; tabs.innerHTML='<button class="tab on" id="tabDesc">DESCRIPTIF</button><button class="tab" id="tabEvent">EVENT BANK</button>'; side.insertBefore(tabs,side.firstChild);
+  const tabs=document.createElement('div'); tabs.className='tabs'; tabs.innerHTML='<button class="tab on" id="tabDesc">DESCRIPTIF</button><button class="tab" id="tabLog" title="Toutes les animations et les events de la phase en cours, avec leurs interrupteurs">JOURNAL</button><button class="tab" id="tabEvent">EVENT BANK</button>'; side.insertBefore(tabs,side.firstChild);
+  const li=document.createElement('div'); li.id='logIntro'; li.className='tab-intro'; li.textContent='Les animations de la phase en cours, couche par couche : active-les ou coupe-les.'; tabs.after(li);
   const di=document.createElement('div'); di.id='descIntro'; di.className='tab-intro'; di.textContent='Suis et modifie la description de la phase en cours.'; tabs.after(di);
-  document.getElementById('tabDesc').onclick=()=>eventSetView(false); document.getElementById('tabEvent').onclick=()=>eventSetView(true); })();
+  const setLog=on=>{ side.classList.toggle('logmode',on); syncTabs(); if(side.classList.contains('ambimode')||side.classList.contains('ytmode')) document.getElementById('tabDesc').classList.remove('on'); if(window.fitText) window.fitText(); };
+  document.getElementById('tabDesc').onclick=()=>{ setLog(false); eventSetView(false); }; document.getElementById('tabEvent').onclick=()=>{ setLog(false); eventSetView(true); };
+  document.getElementById('tabLog').onclick=()=>{ document.getElementById('tabDesc').click(); if(window.geoSetView&&side.classList.contains('geomode')) geoSetView(false); setLog(true); };   /* « DESCRIPTIF » d'abord : referme Ambisonie, DL YouTube, Event Bank */
+  new MutationObserver(()=>{ if(side.classList.contains('logmode')&&['eventmode','geomode','ambimode','ytmode'].some(c=>side.classList.contains(c))) setLog(false); }).observe(side,{ attributes:true, attributeFilter:['class'] }); })();
 /* ---------- Rendu du dôme ---------- */
 let showNum=false, lastFx='';
 /* ---------- Pipette : en Vue Anim, survoler une LED allumée affiche son code RGB (valeur réellement dessinée) ; au-dessus du noir / d'une LED éteinte, rien ---------- */
@@ -2935,7 +3052,22 @@ const PITCH3_MIN=-10*Math.PI/180;   /* caméra « centre » : verrou vers le bas
 let oy3=.5, op3=.3, dist3=D3.SIDE_DIST, view3d=false, cam3='centre', yaw3=0, pitch3=.6, fov3=D3.FOV_CENTRE, G3=null;
 try{ view3d=localStorage.getItem('animadome.view3d')==='1'; const c=localStorage.getItem('animadome.cam3'); if(c==='side') cam3='free'; else if(c==='top'||c==='free'||c==='centre') cam3=c; }catch(e){}
 const c3=document.getElementById('dome3d');
-function show3D(on){ if(on&&G3) G3.dirty=true; c3.style.display=on?'block':'none'; cv.style.visibility=on?'hidden':'visible'; setPickVis(!on&&!geoView); }
+/* N° Barres / N° Géo en vue 3D : écrits sur un calque 2D posé sur la vue, en projetant les barres avec la caméra */
+let lbl3=null;
+function labels3D(M,w,h){ if(!lbl3){ lbl3=document.createElement('canvas'); lbl3.id='lbl3d'; lbl3.style.cssText='position:absolute;pointer-events:none;z-index:2;background:transparent;border-radius:0;margin:0;min-height:0;max-width:none'; c3.after(lbl3); }
+  const geo=geoNums&&geoOn.size; if(!showNum&&!geo){ lbl3.style.display='none'; return; }
+  if(lbl3.width!==w||lbl3.height!==h){ lbl3.width=w; lbl3.height=h; }
+  Object.assign(lbl3.style,{ display:'block', left:c3.offsetLeft+'px', top:c3.offsetTop+'px', width:c3.clientWidth+'px', height:c3.clientHeight+'px' });
+  const g=lbl3.getContext('2d'), k=w/Math.max(1,c3.clientWidth), vis=domeVis(), V3=G3.V3; g.clearRect(0,0,w,h); g.textAlign='center'; g.textBaseline='middle';
+  const proj=p=>{ const q=M[3]*p[0]+M[7]*p[1]+M[11]*p[2]+M[15]; return q>0?[((M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12])/q*.5+.5)*w,(.5-(M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13])/q*.5)*h]:null; };
+  const mid=b=>[0,1,2].map(j=>(V3[b.a][j]+V3[b.b][j])/2), fs=10*k;
+  if(showNum){ g.font=fs+'px system-ui'; g.fillStyle='#fff'; g.strokeStyle='#000'; g.lineWidth=3*k; for(const b of addr){ if(vis&&!vis.has(b.id)) continue; const q=proj(mid(b)); if(q){ g.strokeText(b.id,q[0],q[1]); g.fillText(b.id,q[0],q[1]); } } }
+  if(geo){ g.font='700 '+fs+'px system-ui'; g.lineWidth=k; const used=[];
+    for(const key of GEO.keys){ if(!geoOn.has(key)) continue; const col=GEO.colors[key], sel=geoSel.get(key);
+      GEO.lists[key].forEach((e,i)=>{ if(!geoShown(e)||!e.bars.length) return; const c=[0,0,0]; e.bars.forEach(id=>mid(bars[id]).forEach((v,j)=>c[j]+=v/e.bars.length)); const q=proj(c); if(!q||q[0]<0||q[0]>w||q[1]<0||q[1]>h) return;
+        let y=q[1], n=0; while(n++<6&&used.some(u=>Math.abs(u[0]-q[0])<fs*2.1&&Math.abs(u[1]-y)<fs*1.2)) y+=fs*1.2; used.push([q[0],y]);
+        const t=geoLab(e), tw=g.measureText(t).width+fs*.8, th=fs*1.2, on=sel&&sel.has(i); g.fillStyle=on?col:'#000'; g.fillRect(q[0]-tw/2,y-th/2,tw,th); g.strokeStyle=col; g.strokeRect(q[0]-tw/2,y-th/2,tw,th); g.fillStyle=on?'#000':col; g.fillText(t,q[0],y+fs*.05); }); } } }
+function show3D(on){ if(lbl3&&!on) lbl3.style.display='none'; if(on&&G3) G3.dirty=true; c3.style.display=on?'block':'none'; cv.style.visibility=on?'hidden':'visible'; setPickVis(!on&&!geoView); }
 function m4mul(a,b){ const o=new Float32Array(16); for(let i=0;i<4;i++) for(let j=0;j<4;j++){ let s=0; for(let k=0;k<4;k++) s+=a[k*4+j]*b[i*4+k]; o[i*4+j]=s; } return o; }
 function m4persp(fovDeg,asp,n,f){ const t=1/Math.tan(fovDeg*Math.PI/360), o=new Float32Array(16); o[0]=t/asp; o[5]=t; o[10]=(f+n)/(n-f); o[11]=-1; o[14]=2*f*n/(n-f); return o; }
 function m4look(e,c,u){ let zx=e[0]-c[0], zy=e[1]-c[1], zz=e[2]-c[2], zl=Math.hypot(zx,zy,zz); zx/=zl; zy/=zl; zz/=zl;
@@ -2998,7 +3130,7 @@ function build3D(){ const gl=G3.gl, Dm=dome3D(), V3=Dm.V3, floorY=Dm.floorY; G3.
   G3.bPos=mk(pos); G3.bSiz=mk(siz); G3.bCol=gl.createBuffer(); G3.col=new Float32Array(n*3); G3.led=LED; G3.n=n; }
 function draw3D(){ if(!init3D()) return; if(G3.led!==LED) build3D();
   if(G3.dirty!==false||!G3.w){   /* mise en page recalculée seulement quand la taille change (pas à chaque image) */
-    const par=c3.parentElement, cw=par.clientWidth, ah=par.clientHeight, hh=Math.min(ah,cw/D3.ASPECT); c3.style.height=hh+"px"; c3.style.top=((ah-hh)/2)+"px";
+    const par=c3.parentElement, d2=document.getElementById('dome'), cw=par.clientWidth, ah=(d2&&d2.clientHeight)||par.clientHeight, hh=Math.min(ah,cw/D3.ASPECT); c3.style.height=hh+"px"; c3.style.top=(((d2&&d2.offsetTop)||0)+(ah-hh)/2)+"px";   /* la vue 3D reste sous le bandeau */
     const dpr=Math.min(2,window.devicePixelRatio||1); G3.w=Math.max(2,Math.round(c3.clientWidth*dpr)); G3.h=Math.max(2,Math.round(c3.clientHeight*dpr)); if(c3.width!==G3.w||c3.height!==G3.h){ c3.width=G3.w; c3.height=G3.h; } G3.dirty=false; }
   const gl=G3.gl, w=G3.w, h=G3.h;
   gl.viewport(0,0,w,h); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); gl.disable(gl.DEPTH_TEST);
@@ -3021,7 +3153,7 @@ function draw3D(){ if(!init3D()) return; if(G3.led!==LED) build3D();
   gl.bindBuffer(gl.ARRAY_BUFFER,G3.bCol); gl.bufferData(gl.ARRAY_BUFFER,col,gl.DYNAMIC_DRAW);
   gl.useProgram(G3.pp); gl.uniformMatrix4fv(gl.getUniformLocation(G3.pp,'M'),false,M); gl.uniform1f(gl.getUniformLocation(G3.pp,'uK'),h/(2*Math.tan(fov*Math.PI/360))); gl.uniform3f(gl.getUniformLocation(G3.pp,'uEye'),eye[0],eye[1],eye[2]); gl.uniform1f(gl.getUniformLocation(G3.pp,'uIn'),inside); gl.uniform1f(gl.getUniformLocation(G3.pp,'uHalo'),D3.HALO);
   const bind=(nm,buffer,sz)=>{ const a=gl.getAttribLocation(G3.pp,nm); gl.enableVertexAttribArray(a); gl.bindBuffer(gl.ARRAY_BUFFER,buffer); gl.vertexAttribPointer(a,sz,gl.FLOAT,false,0,0); };
-  bind('p',G3.bPos,3); bind('c',G3.bCol,3); bind('s',G3.bSiz,1); gl.drawArrays(gl.POINTS,0,G3.n); if(window.AMBI_3D) window.AMBI_3D(gl,M); }   /* nuage de points de l'ambisonie (ambisonie.js) */
+  bind('p',G3.bPos,3); bind('c',G3.bCol,3); bind('s',G3.bSiz,1); gl.drawArrays(gl.POINTS,0,G3.n); if(window.AMBI_3D) window.AMBI_3D(gl,M); labels3D(M,w,h); }   /* nuage de points de l'ambisonie (ambisonie.js) */
 { let drag=null;
   c3.addEventListener('pointerdown',ev=>{ if((cam3!=='centre'&&cam3!=='free')||ev.button!==0) return; drag={x:ev.clientX,y:ev.clientY}; try{ c3.setPointerCapture(ev.pointerId); }catch(e){} });
   c3.addEventListener('pointermove',ev=>{ if(!drag) return; if(cam3==='free'){ oy3-=(ev.clientX-drag.x)*.006; op3=Math.max(-1.45,Math.min(1.45,op3+(ev.clientY-drag.y)*.006)); drag={x:ev.clientX,y:ev.clientY}; return; } yaw3-=(ev.clientX-drag.x)*.005*(fov3/60); pitch3=Math.max(PITCH3_MIN,Math.min(1.5,pitch3+(ev.clientY-drag.y)*.005*(fov3/60))); drag={x:ev.clientX,y:ev.clientY}; });
@@ -3036,6 +3168,10 @@ document.getElementById('b3d').onclick=()=>{ if(geoView) geoSetView(false); view
 document.getElementById('geoViewBtn').onclick=()=>{ if(geoView){ geoSetView(false); } else { view3d=false; save3(); geoSetView(true); } sync3UI(); };
 document.getElementById('vsub').querySelectorAll('button').forEach(b=>b.onclick=()=>{ cam3=b.dataset.c; try{ localStorage.setItem('animadome.cam3',cam3); }catch(e){} sync3UI(); });
 sync3UI();
+window.domeLeds=t=>{ window.SCANNING=true; try{ return renderDome(t); } finally{ window.SCANNING=false; } };
+window.TIMECOLS=()=>TIMECOL;   /* couleurs du mix : la barre double de COMPARER lit celles de la copie */
+window.VIEWOPT={ get:()=>({ n:LEDS_PER_BAR, num:showNum, geo:geoNums, pat:showPattern, on:[...geoOn] }), set:o=>{ if(o.n!==LEDS_PER_BAR) buildLEDs(o.n); showNum=o.num; geoNums=o.geo; showPattern=o.pat; if(o.on.join()!==[...geoOn].join()){ geoOn.clear(); o.on.forEach(k=>geoOn.add(k)); geoRecompute(); } } };   /* réglages d'affichage recopiés dans la copie de COMPARER */
+window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3]=a; } };   /* la copie de COMPARER suit la caméra 3D de la page */
 
 /* ---------- Versions de l'outil : « publish tool version » et « update version » (les opérations Git sont faites par le serveur local) ---------- */
 (function(){
@@ -3214,7 +3350,9 @@ sync3UI();
   const askConfirm=msg=>new Promise(res=>{ const o=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:100030;background:#0009;display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif'; o.innerHTML='<div style="background:#14141c;color:#dcdce6;border:1px solid #3a3a48;border-radius:10px;padding:18px 20px;max-width:430px;box-shadow:0 10px 40px #000b"><div style="margin-bottom:14px;line-height:1.5;white-space:pre-line">'+esc(msg)+'</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="chip" id="cfN">Annuler</button><button class="chip" id="cfY" style="background:#2b5f8f;border-color:#4a8fc8;color:#fff">Oui, updater</button></div></div>'; document.body.appendChild(o); const done=v=>{ o.remove(); res(v); }; o.querySelector('#cfY').onclick=()=>done(true); o.querySelector('#cfN').onclick=()=>done(false); o.addEventListener('pointerdown',e=>{ if(e.target===o) done(false); }); });
   async function openPull(i){
     const P=PH[i], id=ID(P.start), m=modal('Update phase '+phLab(i),'<div class="vm-t">Vérification des mises à jour sur GitHub…</div>'), body=m.querySelector('.vm-b');
-    const gp=await getPubs(true), pubs=gp.pubs; await refreshLocal(); const L=localPh[id], cands=[];
+    /* publications déjà lues : affichées tout de suite, GitHub revérifié en arrière-plan (fenêtre redessinée seulement s'il y a du neuf) */
+    const known=remote.pubs, sha=remote.sha, gp=known?{ pubs:known, src:'GitHub' }:await getPubs(true), pubs=gp.pubs; await refreshLocal(); if(!m.isConnected) return;
+    if(known) getRemote(true).then(p=>{ const go=m.querySelector('#vmGo'); if(p&&remote.sha!==sha&&m.isConnected&&!(go&&go.disabled)) openPull(i); }); const L=localPh[id], cands=[];
     pubs.forEach(pb=>{ const p=pubFor(pb.data.phases||[],P); if(p){ const bornes=Math.abs(p.start-P.start)>.5||Math.abs(p.end-P.end)>.5; cands.push({ user:pb.user, p, at:pb.data.publishedAt||'', same:!!L&&L.hash===p.hash&&!bornes, bornes }); } });
     cands.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
     const nouv=cands.filter(c=>!c.same).length; body.innerHTML='<div class="vm-t" style="color:'+(nouv?'#ffe14a':'#7ee787')+'"><b>'+(nouv?(nouv===1?'Une mise à jour est disponible':nouv+' mises à jour sont disponibles')+' pour cette phase.':(cands.length?'Cette phase est à jour.':'Aucune publication ne contient cette phase.'))+'</b>'+(gp.src==='GitHub'?'':' <span style="opacity:.8">(GitHub injoignable : fichiers locaux)</span>')+'</div><div class="vm-t">Phase <b>'+phLab(i)+'</b> — '+esc(P.title)+'. Choisis la version à récupérer : elle remplace le texte, les réglages et les events de cette phase (une sauvegarde est faite, tu pourras annuler).</div>'
@@ -3468,7 +3606,7 @@ sync3UI();
   const api=(p,body)=>fetch(p,{ method:body===undefined?'GET':'POST', headers:{ 'X-Animadome':'1' }, body }).then(r=>r.text());
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const size=b=>(b/1048576).toFixed(b>1e8?0:1)+' Mo', mkId=n=>document.getElementById(n);
-  const align=()=>{ const s=document.getElementById('mixSel'), c=btn.parentElement; if(s&&c) btn.style.marginLeft=Math.max(0,Math.round(s.getBoundingClientRect().left-c.getBoundingClientRect().left))+'px'; }; align(); addEventListener('resize',align); setTimeout(align,300);   /* le bouton se place sous le sélecteur de mix, pas sous le mot « Mix » */
+  
   const probe=file=>new Promise(res=>{ const a=document.createElement('audio'), u=URL.createObjectURL(file); a.preload='metadata'; a.onloadedmetadata=()=>{ res(a.duration); URL.revokeObjectURL(u); }; a.onerror=()=>{ res(NaN); URL.revokeObjectURL(u); }; a.src=u; });
   function playFile(f){ const wasPlaying=!au.paused, t0=au.currentTime||0; const url=URL.createObjectURL(f); au.src=url; au.load(); btn.classList.remove('warn'); btn.title='Audio : '+f.name+' (cliquer pour changer)';
     au.addEventListener('loadedmetadata',function once(){ au.removeEventListener('loadedmetadata',once); const bad=isFinite(au.duration)&&typeof DUR!=='undefined'&&Math.abs(au.duration-DUR)>1.5; if(typeof runSelfCheck==='function') runSelfCheck(bad?['Le fichier audio dure '+fmt(au.duration)+' alors que l\'analyse dure '+fmt(DUR)+' : les animations risquent d\'être décalées.']:[]); try{ au.currentTime=Math.min(t0,au.duration||t0); }catch(e){} if(wasPlaying) au.play().catch(()=>{}); }); }
@@ -3502,17 +3640,17 @@ sync3UI();
       await anaPoll(qm,true);
     }catch(e){ anaDone(false,'KO '+e.message); } }
   setTimeout(async()=>{ try{ if(!window.MIX) return; const qm=encodeURIComponent(MIX.slug), s=JSON.parse(await api('/api/analysis-status?mix='+qm)); if(s.running){ ana.mix=MIX.slug; ana.log=s.log||''; const p=anaParse(ana.log,false); anaUI(p.label,p.frac); anaPoll(qm,false); } }catch(e){} },1800);   /* page rechargée pendant une analyse : la barre reprend le suivi */
-  /* ---- Purger les fichiers inutilisés : aperçu de ce qui est jugé inutile dans le dossier du mix (jamais ailleurs), puis envoi à la corbeille Windows ---- */
-  { const pb=document.createElement('button'); pb.className='chip'; pb.id='btnPurge'; pb.textContent='Purger les fichiers inutilisés'; pb.title='Liste les fichiers du dossier de ce mix dont il n’a plus besoin (anciens stems, pistes non utilisées, sauvegardes), puis les envoie à la corbeille après ta confirmation. Rien n’est effacé ailleurs.'; const lab=document.querySelector('.mixcol .mixsel'); if(lab){ const row=document.createElement('div'); row.style.cssText='display:flex;gap:8px;align-items:center'; lab.parentElement.insertBefore(row,lab); row.appendChild(lab); row.appendChild(pb); } else btn.insertAdjacentElement('afterend',pb);
+  /* ---- Suppr. fichiers inutiles : aperçu de ce qui est jugé inutile dans le dossier du mix (jamais ailleurs), puis envoi à la corbeille Windows ---- */
+  { const pb=document.createElement('button'); pb.className='chip'; pb.id='btnPurge'; pb.textContent='Suppr. fichiers inutiles'; pb.title='Liste les fichiers du dossier de ce mix dont il n’a plus besoin (anciens stems, pistes non utilisées, sauvegardes), puis les envoie à la corbeille après ta confirmation. Rien n’est effacé ailleurs.'; btn.insertAdjacentElement('afterend',pb);
     pb.onclick=async()=>{ const old=document.getElementById('verModal'); if(old) old.remove(); const qm=encodeURIComponent(MIX.slug); let r; try{ r=JSON.parse(await api('/api/purge?do=list&mix='+qm,'')); }catch(e){ alert('Impossible de lister les fichiers (relance le serveur avec RUN_ANIMADOME si c’est une ancienne version).'); return; }
       const m=document.createElement('div'); m.id='verModal'; const tot=r.items.reduce((a,x)=>a+x.mb,0);
-      m.innerHTML='<div class="vm-box" style="width:min(640px,94vw);max-height:84vh;overflow:auto"><div class="vm-h"><b>Purger les fichiers inutilisés · '+esc(MIX.slug)+'</b><button class="chip vm-x">×</button></div><div class="vm-b">'
+      m.innerHTML='<div class="vm-box" style="width:min(640px,94vw);max-height:84vh;overflow:auto"><div class="vm-h"><b>Suppr. fichiers inutiles · '+esc(MIX.slug)+'</b><button class="chip vm-x">×</button></div><div class="vm-b">'
         +'<div class="vm-t">Seuls les fichiers de <b>ce mix</b> listés ci-dessous seront envoyés à la <b>corbeille Windows</b> (récupérables). Audio du mix, analyses, descriptif, exports et ambisonie en cours ne sont jamais touchés.</div>'
         +(r.busy?'<div class="vm-t vm-w">Une analyse ou une conversion est en cours : la purge est désactivée pour l’instant.</div>':'')
         +(r.items.length?r.items.map((x,i)=>'<label class="vm-t" style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" class="pgC" data-i="'+i+'" checked><span><b>'+esc(x.path)+'</b> · '+(x.mb>=1000?(x.mb/1024).toFixed(1)+' Go':x.mb+' Mo')+'<br><span style="opacity:.7">'+esc(x.kind)+' : '+esc(x.why)+'</span></span></label>').join(''):'<div class="vm-t">Rien à purger.</div>')
         +'<div class="vm-t" id="pgRes"></div><div class="vm-r"><button class="chip" id="pgGo"'+(r.items.length&&!r.busy?'':' disabled')+'>Envoyer à la corbeille ('+(tot>=1000?(tot/1024).toFixed(1)+' Go':Math.round(tot)+' Mo')+')</button><button class="chip" id="pgClose">Fermer</button></div></div></div>'; document.body.appendChild(m);
       const $=s=>m.querySelector(s); $('.vm-x').onclick=$('#pgClose').onclick=()=>m.remove(); m.addEventListener('pointerdown',ev=>{ if(ev.target===m) m.remove(); });
-      $('#pgGo').onclick=async()=>{ const sel=[...m.querySelectorAll('.pgC')].filter(x=>x.checked).map(x=>r.items[+x.dataset.i].path); if(!sel.length) return; if(!confirm('Envoyer '+sel.length+' élément(s) à la corbeille ?')) return; $('#pgGo').disabled=true; const o=await api('/api/purge?do=go&mix='+qm,JSON.stringify(sel)); $('#pgRes').textContent=o.startsWith('OK')?'Fait : '+o.split(' ')[1]+' élément(s), '+o.split(' ')[2]+' Mo envoyés à la corbeille.':o; }; };
+      $('#pgGo').onclick=async()=>{ const sel=[...m.querySelectorAll('.pgC')].filter(x=>x.checked).map(x=>r.items[+x.dataset.i].path); if(!sel.length) return; if(!confirm('Envoyer '+sel.length+' élément(s) à la corbeille ?')) return; $('#pgGo').disabled=true; $('#pgGo').textContent='Envoi en cours…'; $('#pgRes').textContent=''; let o; try{ o=await api('/api/purge?do=go&mix='+qm,JSON.stringify(sel)); }catch(e){ o='KO serveur injoignable'; } const n=+o.split(' ')[1]||0, ok=o.startsWith('OK')&&n>0, msg=ok?'Fait : '+n+' élément(s), '+o.split(' ')[2]+' Mo envoyés à la corbeille.'+(n<sel.length?' '+(sel.length-n)+' élément(s) laissé(s) en place.':''):o.startsWith('OK')?'Aucun fichier envoyé : la liste a changé entre-temps.':'Échec : '+o.replace(/^KO */,''); if(!document.body.contains(m)) return; await pb.onclick(); const R=document.querySelector('#verModal #pgRes'); if(R){ R.textContent=msg; R.classList.toggle('vm-w',!ok); R.scrollIntoView({ block:'nearest' }); } }; };
   }
   btn.onclick=()=>{ const old=document.getElementById('verModal'); if(old) old.remove(); let A=null, B=[], durA=NaN, durB=[]; const amb={};   /* par piste : { type:'music'|'solo' } */
     const m=document.createElement('div'); m.id='verModal'; m.innerHTML='<div class="vm-box" style="width:min(700px,94vw);max-height:84vh;overflow:auto;margin-top:-6vh"><div class="vm-h"><b>Select Audio files</b><button class="chip vm-x">×</button></div><div class="vm-b">'
@@ -3527,8 +3665,10 @@ sync3UI();
       +'<div class="vm-t vm-w" id="anErr"></div><div class="vm-r"><button class="chip" id="goBtn" style="position:relative" disabled title="Choisis d’abord le fichier A">Valider<span class="toolWarn" data-tool="analysis" title="L’analyse nécessite Python 3.11 avec ses modules (numpy, scipy, librosa, soundfile, torch, demucs, beat_this, mdxnet_infer) et ffmpeg. Aucune IA requise." style="position:absolute;right:-6px;top:-6px;margin:0"></span></button><button class="chip" id="closeBtn">Fermer</button></div><pre class="vm-log" id="anLog"></pre>'
       +'<input type="file" id="aIn" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg" hidden><input type="file" id="bIn" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg" multiple hidden></div></div>'; document.body.appendChild(m);
     const $=s=>m.querySelector(s); $('.vm-x').onclick=$('#closeBtn').onclick=()=>m.remove(); m.addEventListener('pointerdown',ev=>{ if(ev.target===m) m.remove(); });
+    const delLab=document.createElement('label'); delLab.id='delStems'; delLab.style.cssText='display:flex;gap:6px;align-items:center;cursor:pointer;flex-basis:100%;font-size:12px'; delLab.title='Coché : les stems (batterie, basse, voix, reste) sont effacés une fois l’analyse faite ; l’ambisonie les refera si elle en a besoin. Décoché : ils sont gardés pour l’ambisonie (plusieurs centaines de Mo).'; delLab.innerHTML='<input type="checkbox" id="delChk" checked> Supprimer stems après analyse (fichiers lourds)'; delLab.hidden=true;
+    const placeDel=()=>{ delLab.hidden=!A; const rows=[...$('#bList').children], k=B.findIndex(f=>(amb[f.name]||{}).type==='music'); if(k>=0&&rows[k]) rows[k].appendChild(delLab); else $('#aBtn').parentElement.after(delLab); };
     const hasMusic=()=>B.some(f=>(amb[f.name]||{}).type==='music'), tracks=()=>B;   /* B est analysé dès qu'il contient des fichiers ; sans « Musique », les stems sont séparés sur A */
-    const sync=()=>{ const go=$('#goBtn'); go.childNodes[0].nodeValue=A?'Valider (l’analyse se fera sur '+(B.length?'B':'A')+')':'Valider'; go.disabled=!A; go.title=A?'':'Choisis d’abord le fichier A'; };
+    const sync=()=>{ const go=$('#goBtn'); go.childNodes[0].nodeValue=A?'Valider (l’analyse se fera sur '+(B.length?'B':'A')+')':'Valider'; go.disabled=!A; go.title=A?'':'Choisis d’abord le fichier A'; placeDel(); };
     const isNew=()=>$('#newMix').checked;
     $('#newName').addEventListener('keydown',e=>e.stopPropagation());
     $('#newMix').onchange=()=>{ const n=isNew(); $('#newName').hidden=!n; if(n) $('#newName').focus(); sync(); };
@@ -3553,7 +3693,7 @@ sync3UI();
       if(!chk.ok){ toolsOk.analysis=false; try{ toolApply(); toolDialog('analysis'); }catch(e){} log.textContent=''; err.innerHTML='<b>Outils d\'analyse non installés</b> : '+esc((chk.missing||[]).join(', '))+'.<br>'+esc(chk.help||'')+'<br>Le fichier A est tout de même chargé pour la lecture.'; go.disabled=false; return; }
       m.remove();   /* la fenêtre se ferme : l'envoi et l'analyse continuent en arrière-plan, suivis par la barre au-dessus de la timeline */
       /* type de chaque piste (musique / bruitage) : lu par l'analyse pour choisir la piste à séparer en stems */
-      await api('/api/rec-ambi?do=types&mix='+encodeURIComponent(MIX.slug),JSON.stringify({ files:T.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra })).catch(()=>{});
+      await api('/api/rec-ambi?do=types&mix='+encodeURIComponent(MIX.slug),JSON.stringify({ files:T.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra, keepStems:!delLab.querySelector('input').checked })).catch(()=>{});
       ana.ambi=!!($('#ambiAfter')&&$('#ambiAfter').checked); anaRun(A,T,MIX.slug); };
     /* nouveau mix : dossier créé par le serveur, puis audio et analyse ; la page s'ouvre enfin sur ce mix */
     async function createMix(){ const err=$('#anErr'), log=$('#anLog'), go=$('#goBtn'), title=$('#newName').value.trim();
@@ -3574,7 +3714,7 @@ sync3UI();
         await send('audio','audio'+ext,A,'Envoi du fichier à lire');
         if(analyse){
           for(let i=0;i<T.length;i++){ const x=await upload('/api/upload?mix='+q+'&kind=track&reset='+(i===0?1:0)+'&name='+encodeURIComponent(T[i].name),T[i],p=>{ log.textContent='Envoi des pistes '+(i+1)+'/'+T.length+' : '+Math.round(100*p)+' %'; }); if(!x.startsWith('OK')) throw new Error(x); }
-          await api('/api/rec-ambi?do=types&mix='+q,JSON.stringify({ files:T.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra })).catch(()=>{});
+          await api('/api/rec-ambi?do=types&mix='+q,JSON.stringify({ files:T.map(f=>({ name:f.name, type:(amb[f.name]||{}).type })), extra, keepStems:!delLab.querySelector('input').checked })).catch(()=>{});
           const st=await api('/api/analysis-start?mix='+q+'&tracks='+(T.length?1:0),''); if(!st.startsWith('OK')) throw new Error(st);
         }
         log.textContent='Ouverture du nouveau mix…';
@@ -3605,14 +3745,30 @@ window.aniCheckPhase=function(n){ const P=PH.find(p=>String(p.num)===String(n));
   for(let i=0;i<kk.length;i+=st){ const a=mean(kk[i]+AVL+.03), b=mean(kk[i]+AVL+.25); if(b>.004) rat.push(a/b); } rat.sort((a,b)=>a-b);
   return { phase:n, de:mmss(P.start), a:mmss(P.end), leds:LED.length, erreurs:errs, imagesInvalides:bad, msMedian:+(cost[cost.length>>1]||0).toFixed(2), msMax:+(cost[cost.length-1]||0).toFixed(2), effets:[...fx].join(', '),
     events:EV.filter(e=>e.on>=P.start&&e.on<P.end).map(e=>e.name+'@'+mmss(e.on)).join(' '), kicks:kk.length, pulsationKicks:rat.length?+rat[rat.length>>1].toFixed(2):null, luminositeMaxPar5s:lum.map(v=>+(v||0).toFixed(2)).join(' ') }; };
-function geoUiSync(){ const b=document.getElementById('gtClear'); if(b){ const on=!!(barSel.size||geoOn.size); if(b._on!==on){ b._on=on; b.classList.toggle('selon',on); } }   /* sélection ou liste active : le bouton devient blanc, texte noir */
+/* 2D / 3D : « LEDs / barre » en haut à gauche dans le noir du visualiseur, N° Barres / N° Géo en haut à droite sous « Patron visible » ; ailleurs (GéoLists, Cinematic, Comparer) ils restent dans la barre View */
+function viewOptPlace(){ const led=document.getElementById('ledRow'), num=document.getElementById('numRow'), pb=document.getElementById('patronBox'), ov=document.getElementById('ovL'); if(!led||!num||!pb||!ov) return;
+  const plain=!geoView&&!cineOn&&!document.body.classList.contains('cmpOn'); if(led._plain===plain) return; led._plain=plain;
+  if(plain){ let h=document.getElementById('ledOv'); if(!h){ h=document.createElement('div'); h.id='ledOv'; ov.before(h); } h.appendChild(led); pb.after(num); }
+  else { led.appendChild(num); ov.insertBefore(led,document.getElementById('cmpWin')); } }
+function geoUiSync(){ viewOptPlace(); const b=document.getElementById('gtClear'); if(b){ const on=barSel.size>0; if(b._on!==on){ b._on=on; b.classList.toggle('selon',on); b.style.display=on?'':'none'; } }   /* sélection ou liste active : le bouton devient blanc, texte noir */
   const pc=document.getElementById('patronBox'); if(pc){ const v=!geoView&&!cineOn; if(pc._v!==v){ pc._v=v; pc.style.display=v?'':'none'; } } }   /* « Patron visible » : seulement en 2D / 3D */
-function renderDome(t){ geoUiSync(); show3D(view3d&&!geoView); setPickVis(!view3d&&!geoView);
-  if(geoView){ ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H+OFF); ctx.save(); ctx.translate(GDX,OFF); ctx.translate(CENTER.x,CENTER.y); ctx.scale(VIEW_SCALE*GZ,VIEW_SCALE*GZ); ctx.translate(-CENTER.x,-CENTER.y); drawGeoView(); ctx.restore(); drawGeoBanner(); return; }
+setInterval(()=>geoUiSync(),300);   /* à l'arrêt, renderDome ne tourne pas forcément : le bouton « Tout désélectionner » suit quand même la sélection */
+/* hauteur du bandeau « View » au-dessus du dôme : le visuel est réduit d'autant */
+{ const o=document.querySelector('.domewrap > .ovL'); if(o&&window.ResizeObserver) new ResizeObserver(()=>{ if(document.body.classList.contains('cineOn')){ try{ cineLayout(); }catch(e){} } if(!document.body.classList.contains('cineOn')) document.documentElement.style.setProperty('--ovH',Math.ceil(o.getBoundingClientRect().height)+'px'); }).observe(o); }
+/* boutons posés sur le dôme : à l'échelle du dôme (100 % à partir de 650 px de haut, jamais sous 70 %) pour ne pas cacher le visuel */
+{ const d=document.getElementById('dome'), w=d&&d.parentElement; if(w&&window.ResizeObserver) new ResizeObserver(()=>{ const h=w.clientHeight; if(h) w.style.setProperty('--ovz',Math.max(.7,Math.min(1,h/650)).toFixed(3)); }).observe(w); }
+/* place perdue sous les raccourcis : rendue au dôme et au panneau (mesurée, les hauteurs des bandes changent selon l'écran) */
+(function(){ const root=document.documentElement; let slack=0;
+  const fit=()=>{ if(window.EMBED||document.body.classList.contains('cineOn')||innerWidth<=820||root.style.getPropertyValue('--domeH')||scrollY) return; const k=document.getElementById('keys'); if(!k||!k.offsetHeight) return;
+    const gap=Math.floor(innerHeight-k.getBoundingClientRect().bottom-parseFloat(getComputedStyle(document.body).paddingBottom)-1); if(gap>=0&&gap<3) return; const n=Math.max(-60,Math.min(160,slack+gap)); if(n===slack) return; slack=n; root.style.setProperty('--slack',n+'px'); window.dispatchEvent(new Event('resize')); };
+  setInterval(fit,700); addEventListener('load',fit); })();
+function renderDome(t){ const scan=window.SCANNING; if(!scan){ geoUiSync(); show3D(view3d&&!geoView); setPickVis(!view3d&&!geoView); }
+  if(geoView&&!scan){ ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H+OFF); ctx.save(); ctx.translate(GDX,OFF); ctx.translate(CENTER.x,CENTER.y); ctx.scale(VIEW_SCALE*GZ,VIEW_SCALE*GZ); ctx.translate(-CENTER.x,-CENTER.y); drawGeoView(); ctx.restore(); drawGeoBanner(); return; }
   const i=phaseAt(t), f=feat(t), act=activeFx(t,i); buf.fill(0); if(defaultMode()) defaultFill(t);
   { GAIN=1; GNOIR=1; HOLEKEEP=false; NOIRKEEP=false; if(slowKeep.length!==LED.length) slowKeep=new Uint8Array(LED.length); else slowKeep.fill(0); if(gradeSkip.length!==LED.length) gradeSkip=new Uint8Array(LED.length); else gradeSkip.fill(0); runFx(t,act,f);
   applyGain();
   { const gc=(evPreviewOnly&&!evPreviewOnly.all)?1:gradeAt(t); if(gc<.999) applyGrade(gc); } }
+  if(scan) return buf;   /* COMPARER : couleurs des LEDs seules, sans dessin */
   if(cineOn||cineForce){ if(cineWarmOK||cineForce) drawCine(t); } else if(view3d) draw3D(); else {
   ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H+OFF); ctx.lineCap='round';
   ctx.save(); ctx.translate(0,OFF); ctx.translate(CENTER.x,CENTER.y); ctx.scale(VIEW_SCALE,VIEW_SCALE); ctx.translate(-CENTER.x,-CENTER.y);
@@ -3779,6 +3935,7 @@ function drawTL(t){
   PH.forEach((p,i)=>{ if(p.blank){ const b0=Math.max(0,X(p.start)), b1=Math.min(w,X(p.end)); if(b1-b0>2){ tctx.save(); tctx.strokeStyle='#cfcfe0'; tctx.globalAlpha=.85; tctx.setLineDash([5,3]); tctx.strokeRect(b0+.5,18.5,b1-b0-2,BAR_H()-1); tctx.restore(); if(b1-b0>26&&!phaseView){ tctx.font='bold 13px system-ui'; tctx.textAlign='left'; tctx.fillStyle='#cfcfe0'; tctx.fillText(phTag(i),b0+4,14); } } return; } if(dm0) return; const x0=X(p.start),x1=X(p.end), mk=!!(window.PHMARKED&&window.PHMARKED.has("p"+String(Math.round(p.start)).padStart(5,"0"))); tctx.fillStyle=mk?window.__stripe:barColor(p); tctx.globalAlpha=mk?1:(LAYER_ON.base?.7:.14); if(!mk&&TIMECOL){ tctx.fillStyle=timeBandGradient(x0,x1-1,p.start,p.end); } tctx.fillRect(x0,18,x1-x0-1,BAR_H()); tctx.globalAlpha=1;   /* fond derrière les ondes : noir pur (plus de teinte de phase à 10 %) */
     if(i===phaseAt(t)&&!phaseView){ tctx.strokeStyle='#fff';   /* contour de la phase en cours (Vue Piste) ; en Vue Phase, c'est toute la timeline qui est encadrée (voir plus bas) */ tctx.globalAlpha=.8; tctx.strokeRect(x0+.5,18.5,x1-x0-2,11); tctx.globalAlpha=1; }
     if(Math.min(x1,w)-Math.max(x0,0)>26){ tctx.font='bold 13px system-ui'; tctx.textAlign='left'; if(mk){ tctx.lineWidth=3; tctx.strokeStyle='#b3150f'; tctx.strokeText(phTag(i),Math.max(x0,0)+4,14); tctx.fillStyle='#ffe14a'; } else tctx.fillStyle='#fff'; tctx.fillText(phTag(i),Math.max(x0,0)+4,14); } });
+  if(window.CMP_BAR) CMP_BAR(tctx);   /* COMPARER : garde la barre des phases avant events et courbes */
   if(selFx){ const q=selFx.range, xa=Math.max(0,X(q[0])), xb=Math.min(w,X(q[1])); if(xb>xa){ tctx.globalAlpha=.2; tctx.fillStyle=selFx.color; tctx.fillRect(xa,top,xb-xa,base-top); tctx.globalAlpha=.95; tctx.fillRect(xa,top,xb-xa,2); tctx.fillRect(xa,top,2,base-top); tctx.fillRect(xb-2,top,2,base-top); tctx.globalAlpha=1; tctx.font='bold 11px system-ui'; tctx.textAlign='left'; tctx.fillStyle='#0f0f16cc'; const tw2=tctx.measureText(selFx.name).width; tctx.fillRect(xa+4,top+4,tw2+8,15); tctx.fillStyle=selFx.color; tctx.fillText(selFx.name,xa+8,top+15); } }
   if(stemAny()&&curve.s){   /* pistes superposées en transparence : synthés (bleu), basse (violet), batterie (orange), et par-dessus les KICKS en jaune clair, bien plus opaques */
     const lay=(a,col,al)=>{ tctx.beginPath(); tctx.moveTo(0,base); for(let x=0;x<w;x++) tctx.lineTo(x,base-a[x]*(base-top)); tctx.lineTo(w,base); tctx.closePath(); tctx.globalAlpha=al; tctx.fillStyle=col; tctx.fill(); tctx.globalAlpha=1; };
@@ -3814,6 +3971,7 @@ function drawTL(t){
       tctx.beginPath(); const N=Math.max(2,Math.ceil((xb-xa)/4)); for(let i=0;i<=N;i++){ const x=xa+(xb-xa)*i/N, tt=VW0+x/w*(VW1-VW0), v=P.length?curveVal(P,tt):1; i?tctx.lineTo(x,cy(v)):tctx.moveTo(x,cy(v)); } if(!live){ tctx.strokeStyle='#ffffff50'; tctx.lineWidth=4.5; tctx.stroke(); } tctx.strokeStyle=col; tctx.lineWidth=2; tctx.stroke();   /* au repos : noire avec un fin halo clair pour rester lisible sur le fond sombre */
       tctx.fillStyle=col; tctx.font='bold 10px system-ui'; tctx.textAlign='left'; if(phaseView){ const ly=top+(selFx?34:14)+13*ci++; tctx.fillStyle='#0f0f16cc'; const tw=tctx.measureText(m.name).width; tctx.fillRect(xa+3,ly-10,tw+6,13); tctx.fillStyle=live?col:'#b8b8c4'; tctx.fillText(m.name,xa+6,ly); curveLblRects.push({ k, m, x0:xa+3, x1:xa+9+tw, y0:ly-10, y1:ly+3 }); }   /* titres : Vue Phase seulement ; un clic dessus entre / sort du mode d'édition de la courbe */   /* titres sous l'étiquette de l'effet sélectionné, un par ligne, sur fond sombre : jamais superposés */
       P.forEach(q=>{ const x=X(q[0]); if(x<-6||x>w+6) return; tctx.beginPath(); tctx.arc(x,cy(q[1]),4.5,0,6.2832); tctx.fillStyle=q.length>2?'hsl('+(((q[2]||0)%360)+360)%360+',90%,55%)':(live?'#0f0f16':'#b8b8c4'); tctx.fill();   /* clé teintée = remplie de sa teinte */ tctx.strokeStyle=col; tctx.lineWidth=2; tctx.stroke(); }); }); }
+  if(window.CMP_TL) CMP_TL(tctx,X,w,top,base);   /* COMPARER : passages modifiés */
   { let px=X(t); if(phaseView) px=Math.min(w-5,Math.max(5,px)); tctx.fillStyle='#ff3b30'; tctx.fillRect(px-1,0,2,h); }   /* Vue Phase : le curseur de lecture reste à l'intérieur du cadre (jamais sur ses bords gauche / droit, 3 px) */
 }
 /* édition des courbes (en capture : prioritaire sur la timeline) : clic sur la ligne = nouvelle clé (qu'on peut aussitôt tirer), tirer une clé = la déplacer, Alt+clic sur une clé = la supprimer ; ailleurs, la timeline réagit comme d'habitude */
@@ -4034,7 +4192,7 @@ pIn.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventD
     toolB('btnPublish',gitTxt,'git'); toolB('btnUpdate',"Nécessite Git et l’accès au dépôt GitHub de l’outil (aucune IA requise).",'git'); toolB('btnPubPhases',gitTxt,'git'); toolB('btnPullAll',gitTxt,'git'); }
   document.getElementById('cleanBtn').dataset.ai='1'; document.getElementById('mkBtn').dataset.ai='1'; pIn.dataset.ai='1';   /* grisés et inutilisables tant qu'aucune IA n'est connectée (le bouton Éditer reste actif : il enregistre le texte, l'IA l'appliquera plus tard) */
   ['mkBtn','cleanBtn'].forEach(id=>{ const b=document.getElementById(id); if(b){ b.style.position='relative'; const s=aiBadge(); s.style.cssText+=';position:absolute;right:-6px;top:-6px;margin:0'; b.appendChild(s); } });   /* en exposant sur le bouton : ne prend pas de place dans l'en-tête de phase */
-  const pb=pIn.closest('.promptbox'); if(pb){ pb.style.position='relative'; const s=aiBadge(); s.style.cssText+=';position:absolute;right:8px;top:6px'; pb.appendChild(s); } }
+  const pb=pIn.closest('.promptbox'); if(pb){ pb.style.position='relative'; const s=aiBadge(); s.style.cssText+=';position:absolute;right:8px;bottom:auto;top:auto'; pb.appendChild(s); const place=()=>{ s.style.top=(pIn.offsetTop+6)+'px'; }; place(); if(window.ResizeObserver){ const ro=new ResizeObserver(place); ro.observe(pb); ro.observe(pIn); }   /* en haut à droite, à l'intérieur du champ (qui peut descendre : bouton et réponse de l'IA au-dessus) */ } }
 /* IA connectée ? le serveur lit le signe de vie du veilleur (watch-requests.ps1, fichier .ai-alive, moins de 90 s). Vérifié seulement au chargement de la page, et quand on clique sur un élément grisé ou sur un panneau ⚠ ; sans IA, les éléments marqués data-ai sont grisés et leur clic est intercepté */
 let aiOn=false;
 function aiApply(){ document.body.classList.toggle('aiOn',!!aiOn);   /* badges IA verts quand une IA est connectée, jaunes sinon */ document.querySelectorAll('[data-ai]').forEach(el=>{ el.setAttribute('aria-disabled',aiOn?'false':'true'); el.style.opacity=aiOn?'':'.4'; el.style.cursor=aiOn?'':'not-allowed'; if('readOnly' in el&&el.tagName==='TEXTAREA') el.readOnly=!aiOn; }); document.querySelectorAll('.aiWarn:not([data-keep])').forEach(b=>{ b.title='Nécessite IA branchée à Animadôme'+(aiOn?' — IA connectée':' — aucune IA connectée pour l\'instant (clic : revérifier)'); }); }
@@ -4044,7 +4202,7 @@ const WIN_ID=Math.random().toString(36).slice(2,12)+Date.now().toString(36);
   addEventListener('pagehide',()=>{ try{ navigator.sendBeacon('/api/bye?w='+WIN_ID); }catch(e){} }); })();
 async function aiPoll(){ try{ aiOn=(await fetch('/api/ai-status?'+Date.now(),{cache:'no-store'}).then(r=>r.text())).trim()==='1'; }catch(e){ aiOn=false; } aiApply(); return aiOn; }
 ['click','mousedown','focusin'].forEach(ev=>document.addEventListener(ev,e=>{ const t=e.target&&e.target.closest?e.target.closest('[data-ai],.aiWarn'):null; if(!t) return; if(t.classList.contains('aiWarn')){ if(ev==='click') aiPoll().then(on=>{ if(!on) aiDialog(); }); return; } if(aiOn) return; e.preventDefault(); e.stopImmediatePropagation(); if(t.blur) t.blur(); if(ev==='click'||ev==='focusin') aiPoll().then(on=>{ if(!on) aiDialog(); }); },true));   /* sans IA : le clic ne fait rien mais déclenche une nouvelle vérification (un second clic marche si une IA vient d'être connectée) */
-aiPoll();
+aiPoll(); setInterval(()=>{ if(!document.hidden) aiPoll(); },15000);   /* le prompteur apparaît dès qu'une IA se connecte */
 /* outils nécessaires : état au chargement de la page ; l'icône d'outil disparaît quand l'outil est installé ; un clic sur l'icône, ou sur le bouton concerné quand l'outil manque, propose l'installation (rien n'est installé sans clic sur « Installer »). Les icônes IA, elles, ne disparaissent jamais : elles préviennent d'une dépense de tokens. */
 let toolsOk={};
 const TOOL_INFO={
@@ -5333,10 +5491,11 @@ function cineTrack(t,w,h,dt,ar,ag,ab){ if(ar!=null) cineTintUpd(t,dt||0,ar,ag,ab
 /* ---------- Format (16:9 ou carré), dimensions de rendu, fond noir autour, aide à l'écran, F11 ---------- */
 const cnBack=document.createElement('div'); cnBack.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:#000;z-index:99998;display:none'; document.body.appendChild(cnBack);
 let cineFull=false;   /* false : vue intégrée à l'onglet de gauche de la fenêtre habituelle (le reste de l'interface reste utilisable) ; true : plein écran, seulement par F11 */
-function cineHostSize(){ if(cineFull) return [innerWidth,innerHeight]; const d=document.querySelector('.domewrap'); if(!d) return [innerWidth,innerHeight]; const r=d.getBoundingClientRect(); return [Math.max(2,Math.round(r.width)),Math.max(2,Math.round(r.height))]; }
+function cineHostSize(){ if(cineFull) return [innerWidth,innerHeight]; const d=document.querySelector('.domewrap'); if(!d) return [innerWidth,innerHeight]; const r=d.getBoundingClientRect(); return [Math.max(2,Math.round(r.width)),Math.max(2,Math.round(r.height-cineBarH()))]; }
+function cineBarH(){ if(cineFull) return 0; const o=document.querySelector('.domewrap > .ovL'); return o&&o.offsetHeight?Math.ceil(o.getBoundingClientRect().height)+4:0; }   /* bandeau « View » : sa place est réservée au-dessus de la vidéo */
 function cineBox(){ const hs=cineHostSize(), W=hs[0], H=hs[1], ar=CINE.fmt==='1:1'?1:16/9; let bw=W, bh=W/ar; if(bh>H){ bh=H; bw=H*ar; } return [Math.max(2,Math.round(bw)),Math.max(2,Math.round(bh))]; }
 function cineDims(){ if(CINE.fixed) return CINE.fixed; const b=cineBox(), dpr0=Math.min(devicePixelRatio||1,2), qs=Math.min(1,Math.sqrt((CINE.maxPx||2.1e6)/Math.max(1,b[0]*dpr0*b[1]*dpr0))); return [Math.round(b[0]*dpr0*qs),Math.round(b[1]*dpr0*qs)]; }
-function cineLayout(){ const b=cineBox(), hs=cineHostSize(); cnV.style.left=Math.round((hs[0]-b[0])/2)+'px'; cnV.style.top=Math.round((hs[1]-b[1])/2)+'px'; cnV.style.width=b[0]+'px'; cnV.style.height=b[1]+'px'; cineHint.style.top=(cineFull?14:Math.max(4,Math.round((hs[1]-b[1])/2)-22))+'px'; cineIdleKey=''; }
+function cineLayout(){ const b=cineBox(), hs=cineHostSize(); cnV.style.left=Math.round((hs[0]-b[0])/2)+'px'; cnV.style.top=Math.round(cineBarH()+(hs[1]-b[1])/2)+'px'; cnV.style.width=b[0]+'px'; cnV.style.height=b[1]+'px'; cineHint.style.top=(cineFull?14:Math.max(4,Math.round(cineBarH()+(hs[1]-b[1])/2)-22))+'px'; cineIdleKey=''; }
 /* montage : dans le cadre du dôme (onglet de gauche) ou, en plein écran, directement dans la page */
 function cineMount(){ const host=cineFull?document.body:(document.querySelector('.domewrap')||document.body), pos=cineFull?'fixed':'absolute', z=cineFull?[99998,99999,100001,100001,100002,100001]:[20,21,30,30,31,30], P=document.getElementById('vidPanel'), ovl=document.getElementById('ovL'); if(ovl){ ovl.style.zIndex=cineFull?'':'40'; if(!cineFull) ovl.style.position=ovl.style.position||''; }
   [cnBack,cnV,cineHint,cineTool,cineFull?P:null,cineSpin].forEach((el,i)=>{ if(!el) return; host.appendChild(el); el.style.position=pos; el.style.zIndex=z[i]; });
@@ -5374,7 +5533,7 @@ addEventListener('keydown',e=>{ if(e.key==='F11'){ if(!cineOn) return; e.prevent
 let cineRec=null, cineBar=null;
 /* en-tête : version au-dessus de PUBLISH, collés à droite du grand titre ; la barre d'enregistrement se place à leur droite */
 function cineHeadPos(){ const h1=document.querySelector('header h1'), vb=document.querySelector('.verbar'), hd=document.querySelector('header'); if(!h1||!vb||!hd) return; const a=h1.getBoundingClientRect(), b=hd.getBoundingClientRect(); vb.style.left=Math.round(a.right-b.left+16)+'px';
-  if(cineBar&&cineBar.style.display!=='none'){ const v=vb.getBoundingClientRect(); cineBar.style.left=Math.round(v.right+14)+'px'; cineBar.style.top=Math.round(v.top+v.height/2-21)+'px'; cineBar.style.width=Math.max(170,Math.min(420,innerWidth-v.right-30))+'px'; } }
+  if(cineBar&&cineBar.style.display!=='none'){ const v=vb.getBoundingClientRect(); cineBar.style.left=Math.max(8,Math.round(v.left-Math.max(170,Math.min(420,v.left-30))-14))+'px'; cineBar.style.top=Math.round(v.top+v.height/2-21)+'px'; cineBar.style.width=Math.max(170,Math.min(420,v.left-30))+'px'; } }
 window.addEventListener('resize',cineHeadPos); setTimeout(cineHeadPos,50); setTimeout(cineHeadPos,800);
 function cineProg(txt,frac,cancel){ if(!cineBar){ cineBar=document.createElement('div'); cineBar.style.cssText='position:fixed;left:200px;top:30px;width:300px;z-index:100003;background:rgba(16,16,24,.9);color:#dcdce6;border:1px solid #3a3a48;border-radius:8px;padding:5px 9px;font:11px system-ui,sans-serif';
     cineBar.innerHTML='<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span id="rbT" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span><button id="rbX" style="background:#2a2a36;color:#dcdce6;border:1px solid #444;border-radius:6px;padding:0 8px;cursor:default">Annuler</button></div><div style="height:6px;background:#262634;margin-top:8px;border-radius:3px"><div id="rbB" style="height:6px;width:0;background:#7fc4ff;border-radius:3px"></div></div>'; document.body.appendChild(cineBar); }
@@ -5827,10 +5986,10 @@ setTimeout(()=>{ cineChapGet(); cineTrackAuto(); },700);   /* liste de morceaux 
 try{ if(!window.REC_ID&&localStorage.getItem('animadome.cine')==='1'){ if(!cineOn) cineSet(true); setTimeout(()=>{ if(!cineOn) cineSet(true); },600); } }catch(e){}   /* la vue Cinematic est rétablie au rechargement de la page (comme 3D et Géolists) */
 /* vue 2D : clic gauche = lecture / pause ; clic gauche + glisser horizontal = reculer / avancer dans la lecture (largeur du dôme = 90 s, 20 s avec Maj) */
 { let dr=null; const ok=()=>!cineOn&&!view3d&&!(typeof geoView!=='undefined'&&geoView);
-  cv.addEventListener('pointerdown',e=>{ if(e.button!==0||!ok()) return; dr={ x0:e.clientX, t0:au.currentTime, moved:false, wasPlaying:!au.paused }; try{ cv.setPointerCapture(e.pointerId); }catch(x){} });
+  const scrub=cv=>{ cv.addEventListener('pointerdown',e=>{ if(e.button!==0||!ok()) return; dr={ x0:e.clientX, t0:au.currentTime, moved:false, wasPlaying:!au.paused }; try{ cv.setPointerCapture(e.pointerId); }catch(x){} });
   cv.addEventListener('pointermove',e=>{ if(!dr) return; const dx=e.clientX-dr.x0; if(!dr.moved){ if(Math.abs(dx)<4) return; dr.moved=true; au.pause(); } const spp=(e.shiftKey?20:90)/Math.max(200,cv.getBoundingClientRect().width), dur=(typeof DUR==='number'?DUR:3000); au.currentTime=Math.min(Math.max(0,dr.t0+dx*spp),dur-.05); });
   const up=e=>{ if(!dr) return; if(!dr.moved&&e.type==='pointerup'){ if(au.paused) au.play().catch(()=>{}); else au.pause(); } if(dr.moved&&dr.wasPlaying) au.play().catch(()=>{}); try{ cv.releasePointerCapture(e.pointerId); }catch(x){} dr=null; };
-  cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up); }if(new URLSearchParams(location.search).get('cine')==='1') cineSet(true,false);
+  cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up); }; scrub(cv); window.DOME_SCRUB=scrub;   /* aussi sur le dôme de droite de COMPARER */ }if(new URLSearchParams(location.search).get('cine')==='1') cineSet(true,false);
 for(const [mid,bid,pid] of [['pubMenu','pubMenuBtn','pubPanel'],['updMenu','updMenuBtn','updPanel']]){ const m=document.getElementById(mid), b=document.getElementById(bid); if(m&&b){ const set=o=>{ m.classList.toggle('open',o); b.setAttribute('aria-expanded',o); }; b.onclick=e=>{ e.stopPropagation(); set(!m.classList.contains('open')); }; document.addEventListener('pointerdown',e=>{ if(!m.contains(e.target)) set(false); },true); addEventListener('keydown',e=>{ if(e.key==='Escape') set(false); }); document.getElementById(pid).addEventListener('click',()=>set(false)); } }
 /* compteur d'images par seconde (vue Cinematic) : en bas de la vidéo, au milieu ; compte les images réellement affichées */
 const fpsEl=document.createElement('div'); fpsEl.id='cineFps'; fpsEl.style.cssText='position:absolute;left:0;right:0;bottom:6px;text-align:center;font:600 11px/12px system-ui;color:#b4b4d0;text-shadow:0 1px 3px #000;letter-spacing:.5px;pointer-events:none;display:none;z-index:41'; { const d=document.querySelector('.domewrap'); if(d) d.appendChild(fpsEl); }
@@ -5848,9 +6007,9 @@ function frame(){
   requestAnimationFrame(frame); }
 /* ---------- Reprise de lecture après un rechargement de la page (position + lecture/pause mémorisées par mix) ---------- */
 const posKey='animadomePos:'+MIX.slug;
-function savePos(){ try{ if(au.currentTime>0.2||!au.paused){ const ph=(loopOn&&PH.length)?PH[phaseAt(au.currentTime)]:null; localStorage.setItem(posKey,JSON.stringify({t:au.currentTime,playing:!au.paused,ts:Date.now(),lp:ph?[ph.start,ph.end]:null})); } }catch(e){} }
+function savePos(){ if(window.EMBED) return; try{ if(au.currentTime>0.2||!au.paused){ const ph=(loopOn&&PH.length)?PH[phaseAt(au.currentTime)]:null; localStorage.setItem(posKey,JSON.stringify({t:au.currentTime,playing:!au.paused,ts:Date.now(),lp:ph?[ph.start,ph.end]:null})); } }catch(e){} }
 setInterval(savePos,400); addEventListener('pagehide',savePos); au.addEventListener('pause',savePos); au.addEventListener('play',savePos);
-(function(){ let s=null; try{ s=JSON.parse(localStorage.getItem(posKey)||'null'); }catch(e){} if(!s) return;
+(function(){ if(window.EMBED) return; let s=null; try{ s=JSON.parse(localStorage.getItem(posKey)||'null'); }catch(e){} if(!s) return;
   const go=()=>{ let tt=s.t; if(s.playing) tt+=Math.min(4,(Date.now()-s.ts)/1000); if(s.lp&&tt>=s.lp[1]-.1) tt=s.lp[0]+((tt-s.lp[0])%(s.lp[1]-s.lp[0]));   /* en mode Loop : on reste dans la phase mémorisée */
     au.currentTime=Math.min(tt,(au.duration||tt)-.1); if(s.playing) au.play().catch(()=>{}); };
   if(au.readyState>=1) go(); else au.addEventListener('loadedmetadata',go,{once:true}); })();
@@ -5889,7 +6048,7 @@ document.getElementById('cleanBtn').onclick=()=>{ const i=phaseAt(au.currentTime
 setInterval(()=>{ if(!document.hidden) cleanRefresh(); },15000);
 /* ---------- États des boutons mémorisés par mix : un rechargement de la page ne change rien (Loop, Vue Phase, onglet, Vue Géo, listes actives, sélection, numéros) ---------- */
 const uiKey='animadomeUI:'+MIX.slug;
-function saveUI(){ try{ localStorage.setItem(uiKey,JSON.stringify({ event:eventView, zoom:zoomWin, loop:loopOn, stems:STEMS_UI.filter(s=>stemOn[s.k]).map(s=>s.k).join(''), phaseView, geo:geoView, showNum, geoNums, geoOn:[...geoOn], par:geoParity, sel:[...barSel] })); }catch(e){} }
+function saveUI(){ if(window.EMBED) return; try{ localStorage.setItem(uiKey,JSON.stringify({ event:eventView, zoom:zoomWin, loop:loopOn, stems:STEMS_UI.filter(s=>stemOn[s.k]).map(s=>s.k).join(''), phaseView, geo:geoView, showNum, geoNums, geoOn:[...geoOn], par:geoParity, sel:[...barSel] })); }catch(e){} }
 (function(){ let s=null; try{ s=JSON.parse(localStorage.getItem(uiKey)||'null'); }catch(e){} if(!s) return;
   try{ if(Array.isArray(s.zoom)&&s.zoom.length===2) zoomWin=s.zoom; if(s.loop&&!loopOn) toggleLoop(); if(s.stems){ const a=s.stems, on=Array.isArray(a)?['d','b','o','k','h','v'].filter((k,i)=>a[i]):typeof a==='string'?[...a]:['d','b','o','k']; STEMS_UI.forEach(q=>stemOn[q.k]=on.includes(q.k)); syncStemChk(); }   /* tableau = ancien format */ if(s.phaseView&&!phaseView) document.getElementById('phaseBtn').click();
     if(s.showNum&&!showNum) document.getElementById('showNumBtn').click(); if(s.geoNums===false&&geoNums) document.getElementById('geoNumBtn').click();
@@ -5926,6 +6085,7 @@ addEventListener('visibilitychange',()=>{ if(!document.hidden&&!window.REC_ID) l
 </script>
 <script src="ambisonie.js"></script>
 <script src="ytdlp.js"></script>
+<script src="compare.js"></script>
 <script src="ai.js"></script>
 <script>/* actualiser la page ne change pas d'onglet */(function(){ const K='animadome.tab', bar=document.querySelector('.side .tabs'); if(!bar) return; let last=null; try{ last=sessionStorage.getItem(K); }catch(e){} bar.addEventListener('click',e=>{ const t=e.target.closest('.tab'); if(t) try{ sessionStorage.setItem(K,t.id); }catch(x){} }); const t=last&&last!=='tabDesc'&&document.getElementById(last); if(t) t.click(); })();</script>
 </body>

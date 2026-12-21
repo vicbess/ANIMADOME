@@ -39,6 +39,9 @@ Chemins le long des barres : `walkPath(sommet, dir, min, max, graine)` (dir +1 v
 
 ## Couches
 - **Base** : effet listé dans `fx` de la phase. `win:[[début, fin, fondu], ...]` le limite à des fenêtres.
+- **RÈGLE (auteur) : une anim secondaire découle toujours d'une anim primaire** : elle prolonge, module ou ponctue ce que la primaire dessine (`on` = cette primaire), jamais un second dessin du même sujet à côté. Quand la primaire d'une phase change, revoir ses secondaires dans la foulée : rattacher `on`, retirer ce que la nouvelle primaire dessine déjà, ne garder que ce qu'elle apporte (`win` pour ne jouer qu'au bon moment), et compenser la pulsation des kicks perdue (`Battement`).
+- **RÈGLE (auteur) : ne pas toucher à ce qu'il a réglé lui-même** : une anim, primaire ou secondaire, dont il a modifié le timing lui convient ; par défaut on n'y change rien (ni réglage, ni timing, ni suppression). Les repérer avant tout travail : clés `f<début>|<nom>` de `mixes/<mix>/curves.json` (events : `events-timing.json`). Si un changement paraît nécessaire, le proposer d'abord.
+- **RÈGLE (auteur) : une secondaire inutile se supprime** : si elle ne se voit pas, refait le geste de la primaire ou n'a plus de sens, la retirer plutôt que la garder par prudence (sauvegarde dans `clean/backups`, et le dire à l'auteur). Vérifier la pulsation des kicks après le retrait.
 - **Anim secondaire** : `layer:'mod', on:'NomDeBase'` dans `fx`, ou variation de `layers-plan.json` : `{ on, kind:'level'|'beat'|'speed'|'pal', t0, t1, pts:[[t, valeur], ...], why }`.
 - **Events** : `events-plan.json` → `{ name, on, span, why, ov, snap }`.
 

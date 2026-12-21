@@ -6,11 +6,11 @@
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const call=act=>fetch('/api/ai?do='+act,{ method:'POST', headers:{ 'X-Animadome':'1' } }).then(r=>r.text());
   const css=document.createElement('style');
-  css.textContent='#aiBar{display:flex;gap:8px;align-items:center;margin:0 28px 6px 0;font-size:12px} #aiBar .chip{font-size:12px;padding:3px 10px} #aiState{opacity:.75;flex:1;min-width:0}'
+  css.textContent='#aiBar{display:flex;gap:8px;align-items:center;justify-content:center;margin:0 28px 6px;font-size:12px} #aiBar .chip{font-size:12px;padding:3px 10px} #aiState{opacity:.75;flex:0 1 auto;min-width:0} #aiState:empty{display:none}'
     +'#aiLog{display:none;max-height:22vh;overflow:auto;font-size:12px;line-height:1.45;background:#0b0b10;border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin-bottom:6px;white-space:pre-wrap;word-break:break-word} #aiLog .me{color:#ffb86b} #aiLog .st{opacity:.6} #aiLog .er{color:#ff8a80} #aiBar.flash{outline:2px solid #ffd84d;outline-offset:3px;border-radius:6px}';
   document.head.appendChild(css);
   const bar=document.createElement('div'); bar.id='aiBar';
-  bar.innerHTML='<button class="chip" id="aiConnect" title="Lance Claude Code en arrière-plan pour traiter tes prompts (dépense des tokens à chaque prompt)">Connecter l’IA</button><button class="chip" id="aiStop" hidden title="Interrompre le prompt en cours">Arrêter</button><span id="aiState"></span>';
+  bar.innerHTML='<button class="chip" id="aiConnect" title="Lance Claude Code en arrière-plan pour traiter tes prompts (dépense des tokens à chaque prompt)">Accéder au prompteur (connecter IA)<span class="aiWarn" title="Nécessite IA branchée à Animadôme"></span></button><button class="chip" id="aiStop" hidden title="Interrompre le prompt en cours">Arrêter</button><span id="aiState"></span>';
   const log=document.createElement('div'); log.id='aiLog';
   box.insertBefore(log,input); box.insertBefore(bar,log);
   const $=id=>document.getElementById(id);
@@ -27,7 +27,7 @@
   }
   function show(){
     const on=st.connected;
-    $('aiConnect').textContent=on?'Déconnecter l’IA':'Connecter l’IA';
+    { const h=on?'Déconnecter l’IA':'Accéder au prompteur (connecter IA)<span class="aiWarn" title="Nécessite IA branchée à Animadôme"></span>', b=$('aiConnect'); if(b._h!==h){ b._h=h; b.innerHTML=h; } }
     $('aiConnect').hidden=!on&&st.external;
     $('aiStop').hidden=!st.busy;
     $('aiState').textContent=on?(st.busy?'Claude travaille…':'IA connectée'):(st.external?'IA connectée (session externe)':'');
@@ -49,7 +49,7 @@
     error=''; $('aiConnect').blur();
     if(!st.connected) $('aiState').textContent='Connexion…';
     const r=await call(st.connected?'disconnect':'connect').catch(e=>'KO '+e.message);
-    if(r!=='OK') error=r==='KO LOGIN'?'Animadôme ne peut pas utiliser la connexion de Claude Desktop (elle reste interne à l’application). Deux solutions : (1) dans PowerShell, lance une fois : claude auth login   puis reclique « Connecter l’IA » ; (2) dans une session Claude Desktop ouverte sur ce dossier, demande « lance le veilleur de prompts » (la connexion passe alors par cette session, sans login).':(/^KO/.test(r)?r.slice(3):'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.');
+    if(r!=='OK') error=r==='KO LOGIN'?'Animadôme ne peut pas utiliser la connexion de Claude Desktop (elle reste interne à l’application). Deux solutions : (1) dans PowerShell, lance une fois : claude auth login   puis reclique « Accéder au prompteur » ; (2) dans une session Claude Desktop ouverte sur ce dossier, demande « lance le veilleur de prompts » (la connexion passe alors par cette session, sans login).':(/^KO/.test(r)?r.slice(3):'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.');
     await poll();
   };
   $('aiStop').onclick=()=>call('stop').then(poll);

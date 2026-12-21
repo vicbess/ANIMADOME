@@ -757,6 +757,57 @@ public static class Srv {
       string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(300000); return o.Trim();
     }
   }
+  // ---------- Onglet COMPARER : versions des animations (fxmap.js + layers.js) gardées dans mixes/<mix>/variants/<nom>/ (local, jamais publié) ----------
+  static string ReadVer(string d, string f) { string p = Path.Combine(d, f); return File.Exists(p) ? File.ReadAllText(p, Encoding.UTF8).Replace("\r", "").Trim() : ""; }
+  static bool SameVer(string a, string b) { return ReadVer(a, "fxmap.js") == ReadVer(b, "fxmap.js") && ReadVer(a, "layers.js") == ReadVer(b, "layers.js"); }
+  static void CopyVer(string from, string to) { Directory.CreateDirectory(to); foreach (string f in new string[] { "fxmap.js", "layers.js" }) { string s = Path.Combine(from, f), t = Path.Combine(to, f); if (File.Exists(s)) File.Copy(s, t, true); else if (File.Exists(t)) File.Delete(t); } }
+  static void AutoSnap(string md, string vd) {   // état actuel gardé s'il diffère de la dernière version automatique ; 12 au plus
+    var autos = new List<string>(Directory.GetDirectories(vd, "auto-*")); autos.Sort(StringComparer.Ordinal);
+    if (autos.Count > 0 && SameVer(autos[autos.Count - 1], md)) return;
+    string d = Path.Combine(vd, "auto-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")); CopyVer(md, d); autos.Add(d);
+    for (int i = 0; i < autos.Count - 12; i++) Directory.Delete(autos[i], true);
+  }
+  static string GitLog(string mixes, string mix) { int code; string o = Git(mixes, "log -13 --format=%h;%cd;%an;%s --date=format:%Y%m%d%H%M -- \"" + mix + "/fxmap.js\"", out code); return code == 0 ? o : ""; }
+  static void FromGit(string mixes, string mix, string hash, string dir) {
+    foreach (string f in new string[] { "fxmap.js", "layers.js" }) { int code; string t = Git(mixes, "show \"" + hash + ":" + mix + "/" + f + "\"", out code); if (code == 0) File.WriteAllText(Path.Combine(dir, f), t + "\n", new UTF8Encoding(false)); }
+  }
+  static void Item(StringBuilder sb, string n, string date, bool same, string who = "", string msg = "") { if (sb.Length > 1) sb.Append(','); sb.Append("{\"name\":\"" + n + "\",\"d\":\"" + date + "\",\"same\":" + (same ? "true" : "false") + ",\"who\":" + Json(who) + ",\"msg\":" + Json(msg) + "}"); }
+  static string Versions(HttpListenerContext c, string root) {
+    var q = c.Request.QueryString; string act = CleanName(q["do"], "list"), mix = CleanName(q["mix"], ""), name = CleanName(q["name"], "");
+    if (mix.Length == 0) return "KO mix manquant";
+    lock (Lock) {
+      string mixes = Path.Combine(root, "mixes"), md = Path.Combine(mixes, mix), vd = Path.Combine(md, "variants");
+      if (!File.Exists(Path.Combine(md, "fxmap.js"))) return "KO mix introuvable";
+      Directory.CreateDirectory(vd); AutoSnap(md, vd);
+      if (act == "open") {   // version de l'historique : recopiée dans variants/ au moment où on la regarde
+        string od = Path.Combine(vd, name);
+        if (name.StartsWith("git-")) { string h = name.Substring(4); if (!Regex.IsMatch(h, "^[0-9a-f]{4,40}$")) return "KO version invalide"; Directory.CreateDirectory(od); FromGit(mixes, mix, h, od); }
+        else if (name.StartsWith("sauv-")) { string bk = Path.Combine(md, "clean", "backups", name.Substring(5)); if (name.Length < 6 || !Directory.Exists(bk)) return "KO sauvegarde introuvable"; CopyVer(md, od);
+          foreach (string f in new string[] { "fxmap.js", "layers.js" }) { string bf = Path.Combine(bk, f); if (File.Exists(bf)) File.Copy(bf, Path.Combine(od, f), true); } }
+      } else if (act == "save") {
+        if (name.Length == 0 || name.Length > 30 || name.StartsWith("auto-") || name == "publiee") return "KO nom invalide";
+        CopyVer(md, Path.Combine(vd, name));
+      } else if (act == "restore") {
+        string src = Path.Combine(vd, name); if (name.Length == 0 || !File.Exists(Path.Combine(src, "fxmap.js"))) return "KO version introuvable";
+        if (ReadVer(src, "fxmap.js").IndexOf("window.FXMAP", StringComparison.Ordinal) < 0) return "KO version invalide";
+        foreach (string f in new string[] { "fxmap.js", "layers.js" }) if (File.Exists(Path.Combine(src, f))) File.Copy(Path.Combine(src, f), Path.Combine(md, f), true);
+      } else if (act == "list") {
+        int code; string fx = Git(mixes, "show \"HEAD:" + mix + "/fxmap.js\"", out code);
+        if (code == 0) { string pd = Path.Combine(vd, "publiee"); Directory.CreateDirectory(pd); File.WriteAllText(Path.Combine(pd, "fxmap.js"), fx + "\n", new UTF8Encoding(false));
+          string ly = Git(mixes, "show \"HEAD:" + mix + "/layers.js\"", out code); if (code == 0) File.WriteAllText(Path.Combine(pd, "layers.js"), ly + "\n", new UTF8Encoding(false)); }
+      } else return "KO action inconnue";
+      var sb = new StringBuilder("[");
+      foreach (string d in Directory.GetDirectories(vd)) { if (!File.Exists(Path.Combine(d, "fxmap.js"))) continue; string n = Path.GetFileName(d); if (CleanName(n, "") != n || n.StartsWith("git-") || n.StartsWith("sauv-")) continue;
+        Item(sb, n, File.GetLastWriteTime(Path.Combine(d, "fxmap.js")).ToString("yyyyMMddHHmm"), SameVer(d, md)); }
+      foreach (string line in GitLog(mixes, mix).Split('\n')) { string[] p = line.Trim().Split(new char[] { ';' }, 4); if (p.Length == 4 && Regex.IsMatch(p[0], "^[0-9a-f]+$")) Item(sb, "git-" + p[0], p[1], false, p[2], p[3]); }
+      string bks = Path.Combine(md, "clean", "backups");
+      if (Directory.Exists(bks)) foreach (string d in Directory.GetDirectories(bks)) { string n = Path.GetFileName(d), fx = Path.Combine(d, "fxmap.js"), ly = Path.Combine(d, "layers.js");
+        if (CleanName(n, "") != n || (!File.Exists(fx) && !File.Exists(ly))) continue;
+        bool same = (!File.Exists(fx) || ReadVer(d, "fxmap.js") == ReadVer(md, "fxmap.js")) && (!File.Exists(ly) || ReadVer(d, "layers.js") == ReadVer(md, "layers.js"));
+        Item(sb, "sauv-" + n, File.GetLastWriteTime(File.Exists(fx) ? fx : ly).ToString("yyyyMMddHHmm"), same); }
+      return sb.Append(']').ToString();
+    }
+  }
   static string RecHandle(HttpListenerContext c, string ap, string root) {
     if (ap == "/api/rec-ambi") { try { return Ambi(c, root); } catch (Exception ex) { return "KO " + ex.Message; } }
     lock (_recLock) {
@@ -850,6 +901,7 @@ public static class Srv {
       if (ap == "/api/quit") { string qr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO" : "ok"; byte[] qb = Encoding.UTF8.GetBytes(qr); c.Response.OutputStream.Write(qb, 0, qb.Length); c.Response.Close(); if (qr == "ok") { new Thread(() => { Thread.Sleep(300); Environment.Exit(0); }).Start(); } return; }
       if (ap == "/api/ai-status") { bool aiAlive = _aiOn; try { string hb = Path.Combine(root, ".ai-alive"); if (!aiAlive && File.Exists(hb)) aiAlive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hb)).TotalSeconds < 90; } catch (Exception) { } byte[] aib = Encoding.UTF8.GetBytes(aiAlive ? "1" : "0"); c.Response.ContentType = "text/plain"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = aib.Length; c.Response.OutputStream.Write(aib, 0, aib.Length); c.Response.Close(); return; }   // une IA est « branchée » tant que le veilleur watch-requests.ps1 a donné signe de vie (fichier .ai-alive) il y a moins de 90 s
       if (ap == "/api/tools-status" || ap == "/api/tool-install" || ap == "/api/tool-install-status") { string tr = c.Request.Headers["X-Animadome"] != "1" ? "KO requête refusée" : ap == "/api/tools-status" ? ToolsStatus(root) : ap == "/api/tool-install" ? (c.Request.HttpMethod == "POST" ? ToolInstall(root, c.Request.QueryString["tool"]) : "KO POST requis") : ToolInstallStatus(); byte[] tb = Encoding.UTF8.GetBytes(tr); c.Response.ContentType = (tr.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = tb.Length; c.Response.OutputStream.Write(tb, 0, tb.Length); c.Response.Close(); return; }
+      if (ap == "/api/anim-versions") { string vr; try { vr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : Versions(c, root); } catch (Exception exv) { vr = "KO " + exv.Message; } byte[] vb = Encoding.UTF8.GetBytes(vr); c.Response.ContentType = "text/plain; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = vb.Length; c.Response.OutputStream.Write(vb, 0, vb.Length); c.Response.Close(); return; }
       if (ap == "/api/purge") { string pr; try { pr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : Purge(c, root); } catch (Exception exp) { pr = "KO " + exp.Message; } byte[] prb = Encoding.UTF8.GetBytes(pr); c.Response.ContentType = "text/plain; charset=utf-8"; c.Response.ContentLength64 = prb.Length; c.Response.OutputStream.Write(prb, 0, prb.Length); c.Response.Close(); return; }
       if (ap.StartsWith("/api/rec-")) { string rr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO requête refusée" : RecHandle(c, ap, root); byte[] rrb = Encoding.UTF8.GetBytes(rr); c.Response.ContentType = (ap == "/api/rec-status" ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.ContentLength64 = rrb.Length; c.Response.OutputStream.Write(rrb, 0, rrb.Length); c.Response.Close(); return; }
       if (ap == "/api/yt") { string yr; try { yr = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : Yt(c, root); } catch (Exception ex1) { yr = "KO erreur : " + ex1.Message; } byte[] yb = Encoding.UTF8.GetBytes(yr); c.Response.ContentType = (yr.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = yb.Length; c.Response.OutputStream.Write(yb, 0, yb.Length); c.Response.Close(); return; }

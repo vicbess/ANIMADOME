@@ -66,6 +66,14 @@ try {
   # direction gauche / droite de chaque son (positions.js) : lue par la page ; un échec ici ne bloque pas l'analyse
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'positions.py') $MixDir --stems $sd 2>&1 | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { L "positions gauche/droite non calculées (code $LASTEXITCODE) : l'analyse continue" }
+  # case « Supprimer stems après analyse » décochée : batterie, basse, voix et reste gardés (FLAC) pour l'ambisonie ; sinon effacés avec le dossier de travail
+  $ty = Join-Path $MixDir 'analysis-types.json'
+  if ((Test-Path -LiteralPath $ty) -and (Get-Content -LiteralPath $ty -Raw -Encoding UTF8 | ConvertFrom-Json).keepStems) {
+    $keep = Join-Path (Join-Path (Join-Path $MixDir 'ambisonie') 'stems') (Split-Path $sd -Leaf); New-Item -ItemType Directory -Force $keep | Out-Null
+    $fr = @{ drums = 'batterie'; bass = 'basse'; vocals = 'voix'; other = 'reste' }
+    foreach ($k in $fr.Keys) { $src = Join-Path $sd "$k.wav"; $dst = Join-Path $keep ($fr[$k] + '.flac'); if ((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dst)) { & ffmpeg -hide_banner -nostdin -loglevel error -y -i $src -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 $dst 2>&1 | ForEach-Object { L $_ } } }
+    L "Stems gardés pour l'ambisonie : $keep"
+  }
   L "ETAPE 4/4 : kicks, frappes et temps appliqués au mix"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'apply-analysis-v2.py') $MixDir | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { Fail 7 "application de l'analyse en échec" }

@@ -120,7 +120,7 @@
     +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} :is(#ambiWin,#ambiConv) pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
     +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2;mix-blend-mode:screen} .am-box-intro{border:1px solid var(--line);border-radius:8px;padding:8px 12px;line-height:1.5;color:var(--mut)}';
   css.textContent+='#ambiConv .am-box{padding:20px 26px!important;line-height:1.6} #ambiConv .am-t{padding:14px 0} #ambiConv .am-t .am-t{padding:10px 0} #ambiConv .am-r{gap:14px;margin:9px 0} #ambiConv .am-h{margin:0 0 10px;display:flex;gap:8px;align-items:center} #ambiConv .am-sub{font-size:11px;margin-bottom:10px} #ambiConv .am-job{margin-top:8px}';
-  css.textContent+='#ambiWin{line-height:1.6;padding:4px 6px} #ambiWin .am-box-intro{padding:12px 14px} #ambiWin .am-t{padding:16px 0} #ambiWin .am-r{gap:12px;margin:11px 0} #ambiWin .am-h{margin:0 0 12px;overflow-wrap:anywhere} #ambiWin{overflow-x:hidden!important} #ambiWin{line-height:1.8;padding:8px 10px} #ambiWin .am-box-intro{padding:16px 18px} #ambiWin .am-t{padding:24px 0} #ambiWin .am-r{gap:14px;margin:18px 0} #ambiWin .am-h{margin:0 0 18px} #ambiWin .am-selrow{background:#ff9f4526;outline:1px solid #ff9f45;border-radius:6px;padding:6px 8px}';
+  css.textContent+='#ambiWin{line-height:1.6;padding:4px 6px} #ambiWin .am-box-intro{padding:12px 14px} #ambiWin .am-t{padding:16px 0} #ambiWin .am-r{gap:12px;margin:11px 0} #ambiWin .am-h{margin:0 0 12px;overflow-wrap:anywhere} #ambiWin{overflow-x:hidden!important} #ambiWin{line-height:1.8;padding:0 10px 8px} #ambiWin .am-box-intro{padding:16px 18px} #ambiWin .am-t{padding:24px 0} #ambiWin .am-r{gap:14px;margin:18px 0} #ambiWin .am-h{margin:0 0 18px} #ambiWin .am-selrow{background:#ff9f4526;outline:1px solid #ff9f45;border-radius:6px;padding:6px 8px}';
   document.head.appendChild(css);
 
   const warn=(tool,txt)=>' <span class="toolWarn" data-tool="'+tool+'" title="'+txt+'" style="margin:0 0 0 4px"></span>';
@@ -184,7 +184,7 @@
 
   /* ---------- onglet ---------- */
   function tabHtml(){
-    let h='<div class="tab-intro">Coche un son pour l’entendre et voir son placement.</div>';
+    let h='';
     h+='<div class="am-r" style="justify-content:center"><button class="chip am-go" data-a="conv" title="Choisir les sons, les placer et convertir">Créer Ambisonie…'+warn('ffmpeg','La conversion nécessite ffmpeg')+'</button>'+'</div><div class="am-job"></div>';
     if(loadErr) return h+'<div style="color:#ff6b6b">'+esc(loadErr)+'</div>';
     if(!info||!S) return h+'<div class="am-m">chargement…</div>';
@@ -317,7 +317,7 @@
   if(tabs){
     tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Écouter et voir le son dans le dôme, son par son ; créer le fichier ambisonique';
     tab.onclick=()=>{ tab.blur(); open(); }; tabs.appendChild(tab);
-    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win); wire(win);
+    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win); { const it=document.createElement('div'); it.id='ambiIntro'; it.className='tab-intro'; it.textContent='Coche un son pour l’entendre et voir son placement.'; side.insertBefore(it,win); } wire(win);
     for(const id of ['tabDesc','tabEvent']){ const t=document.getElementById(id); if(t) t.addEventListener('click',shut); }
     new MutationObserver(()=>{ if(side.classList.contains('eventmode')||side.classList.contains('geomode')) shut(); }).observe(side,{ attributes:true, attributeFilter:['class'] });
   }
@@ -454,7 +454,7 @@
     return domeElR(el);   /* dans show.template.html : le placement des animations utilise la même table */
   }
   function topPos(az,el){ const rad=elRadius(el); return [CENTER.x-Math.sin(az*D2R)*rad, CENTER.y-Math.cos(az*D2R)*rad]; }
-  function topVisible(){
+  function topVisible(){ if(document.body.classList.contains("cmpOn")) return false;   /* COMPARER : les deux dômes à l’identique, sans la visualisation du son */
     const b2=document.getElementById('b2d'), gv=document.getElementById('geoViewBtn');
     return guideOn && !document.body.classList.contains('cineOn') && dome && dome.offsetParent && getComputedStyle(dome).visibility!=='hidden' && getComputedStyle(dome).display!=='none' && !(gv&&gv.classList.contains('on')) && (!b2||b2.classList.contains('on'));
   }

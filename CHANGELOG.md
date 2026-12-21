@@ -1,5 +1,29 @@
 # Changelog
 
+## v2.9.3 — 2026-12-21
+
+- Corrigé : « Purger les fichiers inutilisés » n'envoyait rien à la corbeille quand plusieurs éléments étaient cochés ; la fenêtre affiche maintenant l'envoi en cours, le résultat et la liste à jour.
+- Petits écrans (≤ 1400 px de large ou ≤ 700 px de haut) : boutons et titres resserrés, la barre d'affichage de l'ambisonie passe à la ligne au lieu de déborder.
+- « Tout désélectionner » (GéoLists) masqué quand rien n'est sélectionné.
+- Les boutons posés sur le dôme (vue, LEDs/barre, GéoLists, ambisonie, RGB) rétrécissent avec le dôme (jusqu'à 70 %) pour ne pas cacher le visuel.
+- Bandeau du haut sur une ligne (PUBLISH/UPDATE à droite), « Suppr. fichiers inutiles » après « Select Audio files » ; prompteur affiché seulement avec une IA connectée ; toujours accessible sur fenêtre basse.
+- Nouvel onglet JOURNAL (à côté de DESCRIPTIF) : animations et events de la phase ; titre centré entre « Suppr. fichiers inutiles » et la version.
+- Le bandeau « View » est au-dessus du visualiseur (il ne le recouvre plus) ; « Tout désélectionner » seulement quand des barres sont sélectionnées.
+- Volume et « Stems » sur la ligne des boutons de lecture (coches des stems en dessous) ; « Connecter l'IA » devient « Accéder au prompteur (connecter IA) » avec badge IA jaune.
+- GéoLists : les listes à gauche et à droite du dôme, « Pairs / Impairs only » centrés au-dessus, barre d'ambisonie masquée.
+- GéoLists : listes globales à gauche, locales à droite ; « Pairs / Impairs only » plus grands ; nom de la liste affichée centré sous le dôme.
+- Boutons des listes GéoLists plus grands (suivent la hauteur d'écran) ; moins d'espace vide sous le bandeau du titre.
+- Journal : phrase explicative, consigne centrée, une carte par couche d'animation (compacte sur petit écran).
+- Onglets Descriptif et Journal : boutons de la phase et ligne « PHASE n + timing » centrés.
+- Nouvel onglet COMPARER : une version gardée des animations (automatique, mémorisée ou publiée) à côté de l'actuelle, sur la même lecture, avec les phases qui diffèrent et le retour à cette version (relancer serve.ps1).
+- Cadres explicatifs collés sous les onglets ; texte et champ d'adresse de DL YouTube simplifiés.
+- DL YouTube : « Mettre à jour yt-dlp » centré en haut, mention sur les droits retirée ; bord haut des cadres explicatifs fusionné avec les onglets.
+- Sous-titre de phase centré, consigne du Journal reformulée ; COMPARER : copie à gauche du panneau, deux dômes à la même taille ; place rendue sous la ligne des raccourcis.
+- GéoLists : nom de la liste centré sous le dôme, dans sa propre bande. COMPARER : publications précédentes et sauvegardes avant modification dans la liste.
+- COMPARER : Nouvelle vue. Ce nouveau mode permet de comparer deux versions d'un miex (l'actuelle face aux publications précédentes)
+- N° Barres et N° Géo fonctionnent en vue 3D. COMPARER : caméra et sélecteurs plus bas et centrés ; l'onglet Ambisonie quitte la vue.
+- « Update phase » s'ouvre tout de suite avec les publications déjà lues ; GitHub est revérifié en arrière-plan.
+
 ## v2.9.2 — 2026-12-20
 
 - Cinq nouveaux events dans la banque, dessinés avec les barres du dôme : Craquement, Regard, Goutte, Dominos, Migration.

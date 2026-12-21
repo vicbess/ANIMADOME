@@ -6,16 +6,18 @@
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const call=(act,body)=>fetch('/api/yt?do='+act,{ method:'POST', headers:{ 'X-Animadome':'1' }, body:body||'' }).then(r=>r.text());
   const css=document.createElement('style');
-  css.textContent='#ytWin{display:none;font-size:12px;color:var(--fg)} .side.ytmode > #ytWin{display:block;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:4px 10px 12px 2px;line-height:1.45} .side.ytmode > :not(.tabs):not(#ytWin):not(.promptbox){display:none !important} .side.ytmode .promptbox{order:9}'
+  css.textContent='#ytWin{display:none;font-size:12px;color:var(--fg)} .side.ytmode > #ytWin{display:block;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 10px 12px 2px;line-height:1.45} .side.ytmode > :not(.tabs):not(#ytWin):not(.promptbox){display:none !important} .side.ytmode .promptbox{order:9}'
     +'#ytWin .yt-r{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0} #ytWin .yt-s{border-top:1px solid var(--line);margin-top:18px;padding-top:6px} #ytWin .yt-h{font-weight:700;margin:8px 0 0} #ytWin .yt-intro{opacity:.75;margin:2px 0 14px} #ytWin input[type=text],#ytWin input[type=url],#ytWin select{background:#262638;color:inherit;border:1px solid #3a3a52;border-radius:6px;padding:7px 9px;font:inherit;min-width:0} #ytWin .yt-w{flex:1}'
     +'#ytWin .yt-m{opacity:.7} #ytWin .yt-i{padding:8px 0;border-top:1px solid var(--line)} #ytWin .yt-bar{height:8px;background:#262638;border-radius:4px;overflow:hidden;margin:4px 0} #ytWin .yt-bar>div{height:100%;background:linear-gradient(90deg,#ff9f43,#ff5fa2)} #ytWin .yt-e{color:#ffb36b;white-space:pre-wrap;word-break:break-word;margin:6px 0} #ytWin .chip{position:relative} #ytWin button:disabled{opacity:.4}';
   document.head.appendChild(css);
   const tab=document.createElement('button'); tab.className='tab'; tab.id='tabYt'; tab.textContent='DL YOUTUBE'; tab.title='Télécharger l’audio d’une vidéo ou d’une playlist (YouTube et autres) dans sa meilleure qualité'; tabs.appendChild(tab);
   const win=document.createElement('div'); win.id='ytWin'; side.appendChild(win);
   const wrench='<span class="toolWarn" data-tool="ytdlp" title="Nécessite yt-dlp (et ffmpeg). Clic : proposition d’installation." style="position:absolute;right:-6px;top:-6px;margin:0"></span>';
-  win.innerHTML='<div class="tab-intro">Télécharge le <b>son</b> d’une vidéo ou d’une playlist YouTube dans sa meilleure qualité. Colle son adresse : une adresse de playlist télécharge toute la playlist, une adresse de vidéo seulement cette vidéo.</div>'
+  { const it=document.createElement('div'); it.id='ytIntro'; it.className='tab-intro'; it.innerHTML='Télécharge le <b>son</b> depuis YouTube dans la meilleure qualité possible.'; side.insertBefore(it,win); }
+  win.innerHTML=''
+    +'<div class="yt-r" style="justify-content:center"><button class="chip" id="ytUp" data-tool="ytdlp" data-grey="1" title="YouTube change souvent : en cas d’échec ou de qualité anormalement basse, mettre yt-dlp à jour (winget)">Mettre à jour yt-dlp'+wrench+'</button></div>'
     +'<div class="yt-h">1 · Adresse</div>'
-    +'<div class="yt-r"><input type="url" id="ytUrl" class="yt-w" placeholder="https://…" spellcheck="false"></div>'
+    +'<div class="yt-r"><input type="url" id="ytUrl" class="yt-w" placeholder="Colle une URL (playlist ou vidéo).  https://..." spellcheck="false"></div>'
     +'<div class="yt-r"><button class="chip" id="ytCheck" data-tool="ytdlp" data-grey="1">Vérifier la qualité'+wrench+'</button></div>'
     +'<div id="ytRes"></div>'
     +'<div class="yt-s"><div class="yt-h">2 · Enregistrement</div>'
@@ -24,9 +26,7 @@
     +'<div class="yt-r"><span>Format</span><select id="ytFmt" class="yt-w" title="« Qualité d’origine » garde le son tel qu’il est servi, sans le ré-encoder. WAV ou FLAC n’ajoutent aucune qualité : ils servent aux logiciels qui ne lisent pas Opus ou M4A."><option value="best">Qualité d’origine (conseillé)</option><option value="wav">WAV (gros fichier)</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kb/s</option></select></div></div>'
     +'<div class="yt-s"><div class="yt-h">3 · Téléchargement</div>'
     +'<div class="yt-r"><button class="chip" id="ytGo" data-tool="ytdlp" data-grey="1">Télécharger'+wrench+'</button><button class="chip" id="ytStop" hidden>Arrêter</button><button class="chip" id="ytOpen" hidden>Ouvrir le dossier</button></div>'
-    +'<div id="ytProg"></div><div class="yt-e" id="ytErr"></div></div>'
-    +'<div class="yt-s"><div class="yt-r"><button class="chip" id="ytUp" data-tool="ytdlp" data-grey="1" title="YouTube change souvent : en cas d’échec ou de qualité anormalement basse, mettre yt-dlp à jour (winget)">Mettre à jour yt-dlp'+wrench+'</button></div>'
-    +'<div class="yt-m">Ne télécharge que des contenus que tu as le droit d’utiliser.</div></div>';
+    +'<div id="ytProg"></div><div class="yt-e" id="ytErr"></div></div>';
   const $=s=>win.querySelector(s);
   let parent='', desktop='', checked='', nameTyped=false, timer=0;
   const key=()=>$('#ytUrl').value.trim();

@@ -50,7 +50,7 @@ if ($Do -eq 'list') {
 }
 if ($Do -eq 'go') {
   if ($busy) { [Console]::Out.Write('KO une analyse ou une conversion est en cours'); exit 0 }
-  $r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8); $req = @($r.ReadToEnd().TrimStart([char]0xFEFF) | ConvertFrom-Json)
+  $r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8); $js = $r.ReadToEnd().TrimStart([char]0xFEFF) | ConvertFrom-Json; $req = @($js)   # en deux temps : PowerShell 5.1 rend le tableau JSON comme un seul objet, et @(… | ConvertFrom-Json) ne contiendrait qu'un élément
   Add-Type -AssemblyName Microsoft.VisualBasic; $n = 0; $mb = 0.0
   foreach ($rel in $req) {
     $full = [IO.Path]::GetFullPath((Join-Path $mixDir ([string]$rel).Replace('/', '\')))
