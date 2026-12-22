@@ -1,7 +1,7 @@
 ﻿# Purge des fichiers inutilisés d'un mix : appelé par serve.ps1 (route /api/purge?do=list|go&mix=...).
 #   list : JSON { busy, items:[{ path, kind, mb, why }] } ; ne supprime rien.
 #   go   : tableau JSON de chemins relatifs sur l'entrée standard ; seuls ceux qui sont encore candidats sont envoyés à la corbeille Windows.
-# Périmètre : le dossier du mix, rien d'autre. Jamais touchés : audio du mix, analyses, descriptif, fxmap, layers, CONTEXT.md, publish/, variants/, exports/, clean/.
+# Périmètre : le dossier du mix, rien d'autre. Jamais touchés : audio du mix, analyses, descriptif, fxmap, layers, CONTEXT.md, publish/, variants/, exports/, clean/ (sauf les copies de contexte au-delà des 5 dernières).
 param([Parameter(Mandatory)][string]$Do, [Parameter(Mandatory)][string]$Mix)
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -20,7 +20,8 @@ function Get-Candidates {
   $c = @()
   # pistes de tracks/ que les réglages d'ambisonie ne citent pas
   $td = Join-Path $mixDir 'tracks'; $reg0 = ''; $rf0 = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf0) { $reg0 = [IO.File]::ReadAllText($rf0, $utf8) }
-  if (-not $busy -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name) -or $reg0.Contains($f.BaseName + '.')) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
+  $cmp = ''; $cf = Join-Path $mixDir 'ambisonie\pistes-mix.json'; if (Test-Path -LiteralPath $cf) { $cmp = [IO.File]::ReadAllText($cf, $utf8) }; $useT = ($reg0 -match '"base"\s*:\s*"pistes"') -or ($cmp -match '"ok"\s*:\s*true')   # pistes qui servent à l'ambisonie : jamais proposées
+  if (-not $busy -and -not $useT -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name) -or $reg0.Contains($f.BaseName + '.')) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
   # jeux de stems d'ambisonie anciens : on garde le plus récent et ceux que les réglages citent encore
   $sd = Join-Path $mixDir 'ambisonie\stems'
   if (-not $busy -and (Test-Path -LiteralPath $sd)) {
@@ -30,12 +31,22 @@ function Get-Candidates {
     if ($sets.Count) {
       $newest = $sets.Keys | Sort-Object { ($sets[$_] | Measure-Object LastWriteTime -Maximum).Maximum } -Descending | Select-Object -First 1
       foreach ($r in $sets.Keys) {
-        if ($r -eq $newest) { continue }
-        if (($sets[$r] | Where-Object { $reg.Contains($_.Name) })) { continue }
+        if ($reg -match ('"base"\s*:\s*"stems:' + [regex]::Escape($r))) { continue }   # jeu utilisé par l'ambisonie
+        if ($r -eq $newest) {   # le plus récent : inutile aussi une fois ses courbes et ses directions enregistrées
+          $pf = Join-Path $mixDir 'positions.js'; $pt = ''; if (Test-Path -LiteralPath $pf) { $pt = [IO.File]::ReadAllText($pf, $utf8) }
+          foreach ($d in $sets[$r]) { $need = '"bass"'; if ($d.Name -match '-vents$') { $need = '"wind"' } elseif ($d.Name -match '-reverb$') { $need = '"reverb"' }; if ($pt.Contains($need)) { $c += [pscustomobject]@{ p = $d.FullName; kind = 'stems'; why = 'leurs courbes et leurs directions sont enregistrées ; utiles seulement pour déplacer un instrument dans l''ambisonie' } } }
+          continue
+        }
         foreach ($d in $sets[$r]) { $c += [pscustomobject]@{ p = $d.FullName; kind = 'stems d''ambisonie'; why = 'ancien jeu de stems (« ' + $newest + ' » est plus récent)' } }
       }
     }
   }
+  # essais de séparation, anciennes copies de CONTEXT.md (les 5 dernières restent), journaux d'erreur
+  $ad = Join-Path $mixDir 'ambisonie'
+  if (-not $busy -and (Test-Path -LiteralPath $ad)) { foreach ($d in Get-ChildItem -LiteralPath $ad -Directory -Force -Filter 'essai-*') { if ($reg0.Contains($d.Name)) { continue }; $c += [pscustomobject]@{ p = $d.FullName; kind = 'essai de stems'; why = 'essai de séparation, cité par aucun réglage' } } }
+  $bd = Join-Path $mixDir 'clean\backups'
+  if (Test-Path -LiteralPath $bd) { foreach ($d in Get-ChildItem -LiteralPath $bd -Directory -Force -Filter 'context-*' | Sort-Object CreationTime -Descending | Select-Object -Skip 5) { $c += [pscustomobject]@{ p = $d.FullName; kind = 'ancienne copie du contexte'; why = 'les 5 plus récentes sont gardées' } } }
+  if (-not $busy) { foreach ($f in Get-ChildItem -LiteralPath $mixDir -File -Force -Filter '*.err') { $c += [pscustomobject]@{ p = $f.FullName; kind = 'journal d''erreurs'; why = 'journal d''une analyse terminée' } } }
   # sauvegardes et fichiers temporaires
   foreach ($dir in @($mixDir, (Join-Path $mixDir 'ambisonie'))) {
     if (Test-Path -LiteralPath $dir) { foreach ($f in Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name -match '\.(bak|tmp)(\.[a-z]+)?$' }) { $c += [pscustomobject]@{ p = $f.FullName; kind = 'sauvegarde / temporaire'; why = 'fichier .bak ou .tmp' } } }

@@ -1,5 +1,33 @@
 # Changelog
 
+## v3.0.0 — 2026-12-22
+
+**Ambisonie refaite, plus simple**
+- Le mix entier est mis dans le dôme tout seul à la fin de l'analyse. L'onglet sert à ajouter ses propres sons, choisir quand ils commencent, les placer, puis mettre à jour et exporter.
+- Textes d'explication en bleu clair ; avertissement si l'audio a changé depuis l'analyse.
+- Pistes séparées utilisées quand elles redonnent le mix (meilleure qualité) ; stems d'analyse supprimés sauf « Garder les stems ».
+- Chaque event suit seul le son qu'il accompagne (place dans AMBISONIE, sinon gauche / droite de la stéréo). La liste s'affiche à la fin de la création ; chacun peut rester où il était. Seule la place change.
+- La création d'une animation par l'IA reçoit les règles de placement par le son.
+
+**Tutoriels**
+- Un seul bouton « ? » au bout des onglets : huit étapes en images, du son au partage, les mêmes dans le README.
+
+**« Gérer ce Mix » (⚙)**
+- Créer un mix, fichiers audio, description globale, nuancier et fichiers inutiles au même endroit.
+- Nuancier : rôles des couleurs, harmonies en un clic, « Nuancier auto » à partir de la timeline, du descriptif ou d'un autre mix.
+- Description et nuancier publiés avec les phases, et pris en compte par la création d'animations ; avertissement s'il en manque un.
+- Sauvegardes limitées aux 5 dernières par mix, dont les 2 dernières que tu as nommées.
+
+**Comparer**
+- Seules les phases modifiées sont recalculées (environ 2 s au lieu de 20) ; sauvegardes de nouveau proposées.
+
+**Effets**
+- Canopée : mode « feuilles » (vent, rafales, taches de soleil) qui peut virer à l'automne (`turn`) ou devenir un palmier (`morph`).
+- `fond` : un effet posé derrière les autres. Fontaine et Chœur : réglages calmes (`soft`, `gap`, `att`). Nouvel event « Chute » (feuilles mortes).
+
+**Affichage**
+- Revu de 800 px de large à la 4K : plus d'onglet ni de bouton coupé, textes plus grands sur grand écran.
+
 ## v2.9.3 — 2026-12-21
 
 - Corrigé : « Purger les fichiers inutilisés » n'envoyait rien à la corbeille quand plusieurs éléments étaient cochés ; la fenêtre affiche maintenant l'envoi en cours, le résultat et la liste à jour.

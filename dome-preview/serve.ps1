@@ -111,7 +111,7 @@ public static class Srv {
     lock (Lock) {
       string md = MixDir(root, dir), bk = Path.Combine(md, "clean", "backups", id); if (!Directory.Exists(bk)) return "sauvegarde introuvable";
       string tn = Path.GetFileName(txt ?? ""); int n = 0;
-      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json", "layers.js", "layers-plan.json", "curves.json" }) {
+      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json", "layers.js", "layers-plan.json", "curves.json", "CONTEXT.md" }) {
         if (name == "") continue; if (name == tn && (!tn.StartsWith("descriptif-") || !tn.EndsWith(".txt"))) continue;
         string src = Path.Combine(bk, name); if (File.Exists(src)) { File.Copy(src, Path.Combine(md, name), true); n++; }
       }
@@ -134,7 +134,7 @@ public static class Srv {
       case ".html": return "text/html; charset=utf-8"; case ".js": return "text/javascript; charset=utf-8";
       case ".json": return "application/json; charset=utf-8"; case ".css": return "text/css";
       case ".mp3": return "audio/mpeg"; case ".txt": return "text/plain; charset=utf-8";
-      case ".png": return "image/png"; case ".webm": return "video/webm"; case ".mp4": return "video/mp4";
+      case ".png": return "image/png"; case ".gif": return "image/gif"; case ".webm": return "video/webm"; case ".mp4": return "video/mp4";
       default: return "application/octet-stream"; }
   }
   // ---------- Versions de l'outil (publish / update) : opérations Git sur le dépôt de l'outil (dossier parent de dome-preview) ----------
@@ -275,7 +275,7 @@ public static class Srv {
   }
   static string SaveMixFile(string body, string root, string mix, string name, string backup) {
     if (!Regex.IsMatch(mix ?? "", @"^[A-Za-z0-9_-]{1,40}$")) return "KO mix invalide";
-    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || name == "curves.json" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
+    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || name == "curves.json" || name == "CONTEXT.md" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
     if (!okName) return "KO fichier refusé";
     if (!Regex.IsMatch(backup ?? "", @"^[A-Za-z0-9_-]{3,60}$")) return "KO identifiant de sauvegarde invalide";
     if (body == null || body.Length < 2) return "KO contenu vide pour " + name;
@@ -682,7 +682,7 @@ public static class Srv {
       if (art) {
         if (mk || cl) _aiSession = "";   // une session neuve par phase
         string be = MixBackup(root, mixDir, bk); input.Append(be.Length == 0 ? "\nSauvegarde faite par le serveur : clean/backups/" + bkId + " (champ « backup » du rapport : " + bkId + ").\n" : "\nSauvegarde impossible (" + be + ") : signale-le.\n");
-        input.Append("\n===== REGLES A APPLIQUER =====\n" + DocSection(root, "Dessiner avec les barres") + "\n"); if (!mk) input.Append("\n" + DocSection(root, "Nettoyer une phase") + "\n");
+        input.Append("\n===== REGLES A APPLIQUER =====\n" + DocSection(root, "Dessiner avec les barres") + "\n" + DocSection(root, "Placement par le son") + "\n"); if (!mk) input.Append("\n" + DocSection(root, "Nettoyer une phase") + "\n");
         string br = Brief(root, mixDir, st); if (br.Length > 0) input.Append("\n===== FICHE DE LA PHASE (son, coups forts, stems et cotes) =====\n" + br + "\n");
         AiNote("Je regarde la phase telle qu'elle est aujourd'hui…"); string e0 = Controle(root, mix, st.ToString(), bk, "avant"); vu = e0.Length == 0;
         input.Append("\n===== LA PHASE AUJOURD'HUI : ouvre ces images avec Read avant de decider =====\n" + CtlLegend + CtlText(bk, "avant", e0));
@@ -796,6 +796,7 @@ public static class Srv {
         if (code == 0) { string pd = Path.Combine(vd, "publiee"); Directory.CreateDirectory(pd); File.WriteAllText(Path.Combine(pd, "fxmap.js"), fx + "\n", new UTF8Encoding(false));
           string ly = Git(mixes, "show \"HEAD:" + mix + "/layers.js\"", out code); if (code == 0) File.WriteAllText(Path.Combine(pd, "layers.js"), ly + "\n", new UTF8Encoding(false)); }
       } else return "KO action inconnue";
+      if (act == "list" || act == "save") try { RunPs(root, "rotate-saves.ps1", "-Mix " + mix, 60000); } catch (Exception) { }   // 5 dernières sauvegardes par mix, les plus anciennes à la corbeille
       var sb = new StringBuilder("[");
       foreach (string d in Directory.GetDirectories(vd)) { if (!File.Exists(Path.Combine(d, "fxmap.js"))) continue; string n = Path.GetFileName(d); if (CleanName(n, "") != n || n.StartsWith("git-") || n.StartsWith("sauv-")) continue;
         Item(sb, n, File.GetLastWriteTime(Path.Combine(d, "fxmap.js")).ToString("yyyyMMddHHmm"), SameVer(d, md)); }

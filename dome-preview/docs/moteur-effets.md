@@ -21,6 +21,8 @@
 - Un event reçoit `p.t0` (début) et `p.span` (durée). Il doit s'éteindre de lui-même ; sa retombée après `span` doit tenir dans `tail` de `TOOL_LIB` (sinon coupure nette).
 - Lire `p.level ?? 1` (variation « Intensité »), `p.tw ?? t` pour tout ce qui bouge (variation « Accélération »), `p.beat` (variation « Rythme », 0..1), `p.pal` (variation « Couleur »).
 - Écrire : `add(L.id, hsv(teinte, saturation, valeur))` (addition). Pour assombrir tout le dôme : `GAIN *= x` (ex. `BattementDnB`).
+- **Automne** (`turn:[t0,part0,t1,part1]` de Canopée en mode feuilles, 2026-12-22) : part des feuilles passées à l'or, la rouille et le pourpre brun ; chaque feuille tourne à son heure, par masses. Même valeur des deux côtés d'une limite de phase = aucun saut. **Calmer un effet rapide sans le changer** : `soft` et `fall` (Fontaine), `gap` et `att` (Chœur) ; mesurer le mouvement moyen et les sauts de plus de 25 % par LED avant et après.
+- **Fond** (`fond:1` dans fxmap, 2026-12-22) : l'effet est dessiné dans un tampon à part (`_fondB`, swap de `buf` dans `runFx`) puis posé derrière par `fondApply` : là où les autres effets allument une LED (≥ 0,25), le fond s'efface ; il est donc remplacé, pas additionné. Pour un effet qui couvre tout le dôme (Canopée en mode feuilles) sans noyer les oiseaux et les solos.
 
 ## LEDs
 `for (const L of LED)` : `L.id`, `L.r` (0 = sommet ; **le bord est à environ 0,80 et non 1** : diviser par `rimR()` pour raisonner de 0 à 1), `L.theta` (angle, rad), `L.x`, `L.y` (pixels, centre `CENTER`, rayon `R`), `L.bar` (barre), `L.h` (hauteur). Le nombre de LEDs par barre varie (4 à 60) : écrire en position continue, jamais en indices. Cache possible : `L._c`, `L._s` (cos / sin de theta).
@@ -42,6 +44,7 @@ Chemins le long des barres : `walkPath(sommet, dir, min, max, graine)` (dir +1 v
 - **RÈGLE (auteur) : une anim secondaire découle toujours d'une anim primaire** : elle prolonge, module ou ponctue ce que la primaire dessine (`on` = cette primaire), jamais un second dessin du même sujet à côté. Quand la primaire d'une phase change, revoir ses secondaires dans la foulée : rattacher `on`, retirer ce que la nouvelle primaire dessine déjà, ne garder que ce qu'elle apporte (`win` pour ne jouer qu'au bon moment), et compenser la pulsation des kicks perdue (`Battement`).
 - **RÈGLE (auteur) : ne pas toucher à ce qu'il a réglé lui-même** : une anim, primaire ou secondaire, dont il a modifié le timing lui convient ; par défaut on n'y change rien (ni réglage, ni timing, ni suppression). Les repérer avant tout travail : clés `f<début>|<nom>` de `mixes/<mix>/curves.json` (events : `events-timing.json`). Si un changement paraît nécessaire, le proposer d'abord.
 - **RÈGLE (auteur) : une secondaire inutile se supprime** : si elle ne se voit pas, refait le geste de la primaire ou n'a plus de sens, la retirer plutôt que la garder par prudence (sauvegarde dans `clean/backups`, et le dire à l'auteur). Vérifier la pulsation des kicks après le retrait.
+- **Méthode de revue des secondaires** (Pyrobeats, validée par l'auteur le 2026-12-22) : 1) sauvegarde `clean/backups/avant-…` ; 2) inventaire par phase : `layer:'mod'` de `fxmap.js` + `mods` de `layers.js` (`ph` = début de phase en secondes ; retirer ceux dont `on` n'existe plus), en écartant les clés de `curves.json` ; 3) regarder chaque secondaire seule à côté de sa primaire, puis trancher : garder, limiter par `win` au moment où elle apporte quelque chose, ou retirer ; 4) mesurer avant / après sur une copie isolée (luminosité, % de noir, hausse à chaque kick, valeurs invalides) et vérifier que les autres phases sont identiques. Si la pulsation des kicks baisse : Battement `{minS:1, tau:.09}` sans `gap`, plus fort, et variation d'intensité de la primaire, qui n'agit que si l'effet lit `p.level` (sans effet sur Étincelles, Braises, Tunnels de lave : le mesurer). Deux assombrissements qui se chevauchent (Battement + creux d'une secondaire) font des sauts : passer de l'un à l'autre par `win`. 5) Réécrire les rubriques du descriptif + `anim-a-jour.py`. L'avant se voit dans COMPARER avec la dernière publication. **Créer** des secondaires (Sylvasonic, 2026-12-22) : partir de la forme du morceau (cassures, montées, reprises : `features.js` rms lissé, seuil −6 dB sous le 80e centile) et ne moduler que les primaires qui suivent les frappes et non le volume ; avant d'en garder une, vérifier que la primaire ne fait pas déjà ce geste (`win`, `fade`, `rise`, réglage qui varie dans le temps) et que l'effet pèse dans l'image (mesure avec / sans).
 - **Anim secondaire** : `layer:'mod', on:'NomDeBase'` dans `fx`, ou variation de `layers-plan.json` : `{ on, kind:'level'|'beat'|'speed'|'pal', t0, t1, pts:[[t, valeur], ...], why }`.
 - **Events** : `events-plan.json` → `{ name, on, span, why, ov, snap }`.
 
@@ -110,7 +113,7 @@ Issues du prompt de référence de l'auteur (concepteur lumière pour installati
 - **`E.vocals` normalisé** : reste vers 0,5 à 0,9 même sans voix ; pour la voix, écrire les sections de la fiche en réglage de temps (ex. `voice:[[début, fin], ...]` de `Grésille`) et ne garder `E.vocals` que pour moduler.
 - **Coups forts** : un critère « frappe + kick à moins de 70 ms » en trouve trois fois plus que la fiche (96 contre 28 en phase 3 de Pyrobeats) ; passer les instants de la fiche en réglage (`strong:[...]`).
 - **Effet qui lit `buf`** : une variation placée après l'effet de base dans `fx` peut lire `buf` pour ne toucher que la lave déjà allumée (grésillement) ; les events sont calculés après, elle ne les voit pas.
-- **Variante pour `compare.html`** : relancer `auto-layers.py` **avant** de copier `layers.js` dans `variants/<nom>/` (sinon la variante garde l'ancien `layers.js`) ; recopier aussi `fxmap.js` après chaque réglage.
+- **Variante à comparer** (vue Comparer) : relancer `auto-layers.py` **avant** de copier `layers.js` dans `variants/<nom>/` (sinon la variante garde l'ancien `layers.js`) ; recopier aussi `fxmap.js` après chaque réglage.
 - **SlowLava est exclusif** : tant qu'un event SlowLava (sans `overlay`) est actif, seuls SlowLava, Noir, TriGlitch et Éruption sont dessinés ; une variation placée sur ces instants est invisible (ex. phase 6 de Pyrobeats après 7:47). Vérifier les events de la phase avant de caler des réglages de temps.
 - **`pulsationKicks` et SlowLava** : la mesure prend la médiane sur toute la phase ; si des SlowLava exclusifs en couvrent la plus grande partie (phase 8 de Pyrobeats : 9:15 → 10:10), elle reflète SlowLava et non la variation ajoutée. Mesurer alors le même rapport sur la seule fenêtre libre (kicks de la fenêtre, `mean(x+.03)/mean(x+.25)`).
 - **Kicks très serrés (roulements à ~0,17 s)** : le `dip` ne suffit pas si l'enveloppe du kick est lente (`kickEnv` τ 0,13 : pulsationKicks 1,02 même avec un fort creux) ; une enveloppe brève (τ ≈ 0,06, réglage `ktau` d'`Extinction`) remonte à 1,5. Un event du plan à moins de 3,5 s d'un event automatique le retire : le recopier dans `events-plan.json` pour le garder.
@@ -133,7 +136,7 @@ Issues du prompt de référence de l'auteur (concepteur lumière pour installati
 - **Courbes d'animation** (`curves.json`) : une courbe n'existe qu'une fois une clé posée ; une seule courbe est éditable à la fois. Clé `[t, v, dh, sm]` : `v` = gain de luminosité (1 = normal, jusqu'à 1,5), `dh` = décalage de teinte par rapport à la couleur de l'effet, `sm` = saturation ×(0 à 4) ; `sm` > 4 = effet blanc : on ajoute de la saturation (`sm - 4`). Le gain multiplie ce que l'effet ADDITIONNE (`gainApply`, différence avec le tampon d'avant) : tous les effets obéissent, même ceux qui ignorent leur poids `w` ; au-dessus de 1, seul l'ajout de lumière est amplifié. Clés d'éléments : `f<début de phase>|<nom>` et `e<clé>` ; pour une copie d'event `e<clé>+<cid>` où `cid` (enregistré avec la copie) ne change jamais : la courbe suit l'event quand on le déplace (`curveShift`), l'étire (`curveScale`) ou le duplique (`curveCopy`). La roue des couleurs d'une clé part de la couleur dominante de l'effet (`curveBaseColor`, mesurée en le rendant seul).
 
 ## Comparer plusieurs versions d'une phase
-- `compare.html?variants=original,essai&from=<s>&to=<s>` (par le serveur local, jamais en `file://`) joue plusieurs versions côte à côte, synchronisées ; le son vient de la première.
+- Bouton **Comparer** de la page (`compare.js`) : deux versions côte à côte, synchronisées (version actuelle, publications, sauvegardes) ; les passages différents sont marqués sur la timeline.
 - Une version = un dossier `mixes/<mix>/variants/<nom>/` contenant `fxmap.js` et `layers.js` ; la page les charge avec `show.html?variant=<nom>`. Le code des effets reste commun (le template doit contenir les effets de toutes les versions comparées).
 - Avant de refaire une phase : copier les fichiers du mix et le template dans `mixes/<mix>/clean/backups/avant-refonte-phaseNN/`. Après le choix de l'auteur : retirer du template les effets non retenus, vider `variants/`, mettre à jour `CONTEXT.md`.
 
@@ -148,7 +151,7 @@ Réglage : modèle supérieur, **effort moyen** (l'effort faible donne une phase
 7. **Events calés à la main** : dans `events-plan.json`, `snap:false`, début = instant du coup fort moins le délai interne de l'effet (ex. un arbre qui s'abat 0,8 s après son début) ; faire varier taille et position d'une occurrence à l'autre par `ov` (progression autour du dôme, taille qui grandit).
 8. **Câbler** : `fxmap.js`, `events-plan.json`, rubriques `**▸ Nom**` du descriptif, `auto-layers.py`, `build.ps1`.
 9. **Mesurer** : `aniCheckPhase(n)` (aucune erreur, coût, `pulsationKicks` > 1,3, liste d'events inchangée pour ceux d'origine) et les deux phases voisines.
-10. **Montrer** : `compare.html?variants=original,actuel&from=<début-4>&to=<fin+4>` ; l'auteur juge à l'œil avec le son. Noter le résultat dans `CONTEXT.md`.
+10. **Montrer** : vue Comparer, la sauvegarde d'avant face à la version actuelle, 4 s avant et après la phase ; l'auteur juge à l'œil avec le son. Noter le résultat dans `CONTEXT.md`.
 Une phase déjà bien travaillée ne se refait pas : retouches précises seulement (rythme, transitions, détails), sans toucher aux effets posés volontairement par l'auteur.
 
 ## Vérifier
@@ -266,11 +269,36 @@ Nettoyer, c'est corriger ce qui est faux ou ce qui gêne ; ce n'est jamais recr�
 15. N'appliquer que les corrections listées et confirmées, rien de plus.
 **Rapport** `mixes/<mix>/clean/phase-<début en s>.json` : `{ "id", "created" (date ISO de maintenant), "status":"proposed", "phaseStart", "backup", "note", "findings":[{ "type", "text", "fix" }] }`. Types : `texte`, `couleur`, `effets`, `lumière`, `évolution`, `son`, `technique`, `transition`, `voisine`. `text` = ce qu'on voit et quand ; `fix` = le réglage exact, avant et après, en mots simples. Huit problèmes au plus, le plus visible d'abord. **Rien trouvé = liste vide** et une phrase dans `note` : ne jamais inventer un problème. Après application : même fichier, `status:"applied"`, `backup` = la sauvegarde du nettoyage, `findings` = ce qui a vraiment été fait.
 
-## Placement par le son (tout mix, 2026-12-19)
-Ordre de la source, relue en direct : **1) place donnée dans AMBISONIE** (son coché, en placement manuel ou animé) → **2) stéréo mesurée à l'analyse** → **3) place habituelle de l'effet**.
-- **Mesure** : `tools/positions.py` → `positions.js` (`window.POS`), dans chaque analyse : une direction toutes les 0,1 s par stem, bande du mix et piste séparée ; une direction et une origine (piste ou stem) par chant de `voix.js`. Sans stems, les bandes du mix suffisent ; mix mono = tout centré.
-- **Activer** dans `fxmap.js` ou un event : `son:1` (source habituelle de l'effet) ou `son:'wind'` (drums, bass, vocals, other, guitar, piano, wind, reverb, low, lowmid, mid, high, nom d'une piste séparée). Sans `son`, rien ne change : les anciens mix sont intacts.
-- **Effets prêts** : Chants (direction de chaque chant), Coassée, Volute (+ `vents:1` : mélodie du stem Vents là où il joue, sinon mélodie du mix) ; tout event réglé par `th` / `ang` / `rad` (Langue, CriAra, Parade…) : place prise au départ de l'event, puis figée.
-- **Écrire un nouvel effet local** : `d=sonDir(source,t)` puis `[angle,rayon]=sonPlace(d,angle0,rayon0)` et `sonNear(nœuds,angle,rayon)`. La stéréo ne dit que gauche / droite : l'avant / arrière et la hauteur restent ceux de l'effet. Écart amplifié × 2,2, mais **un son centré (moins de 1,2 dB d'écart) ne bouge pas**. Batterie et basse sont presque toujours centrées → effets sur tout le dôme.
-- **Limites** : une ligne continue (Volute) ne peut pas sauter d'un côté à l'autre : sur les sons brefs elle suit environ 2 fois sur 3 ; le mix entier placé en un point est ignoré ; mesures ignorées si la durée du mix a changé. `sonInfo()` = phrase affichée dans « Créer l'anim de la phase ».
+## Placement par le son (tout mix, 2026-12-22)
+Ordre de la source, relue en direct : **1) place donnée dans AMBISONIE** (son placé ou animé) → **2) stéréo mesurée à l'analyse** → **3) place habituelle de l'effet**.
 
+**Règles pour créer une animation** (valables pour toute création, avec ou sans ambisonie)
+1. **Chercher la source avant de dessiner** : chose nommée dans le texte → stem ou piste qui la contient → sa direction (fiche de la phase, « Stems présents dans la phase et leur direction » ; `sonMap()` et `sonInfo()` dans la page).
+2. **Décider selon la direction** :
+   | Le son est… | L'animation… |
+   |---|---|
+   | placé dans AMBISONIE | locale, posée à sa place exacte (direction **et** hauteur), suit son trajet : `son` |
+   | nettement d'un côté (≥ 20 % du temps) | locale, de ce côté : `son` ; l'avant / arrière et la hauteur restent ceux de l'effet |
+   | au centre | sur tout le dôme, symétrique : **ne jamais inventer un côté** |
+   | étalé (réverbération, nappe, foule) | large : couronne, bord ou feuillage, sans point précis |
+3. **Le mix entier dans le dôme n'apprend rien** (un seul bloc ne dit pas d'où vient chaque son) : ni plus ni moins que la stéréo. Seul un son **placé** compte. Pour un placement précis : placer d'abord, créer ensuite.
+4. **Gauche = ouest, droite = est.** La stéréo ne donne ni l'avant / arrière ni la hauteur. Sans autre indice : grave près du bord, aigu près du sommet.
+5. **Un décor ne bouge pas** : seuls 1 à 3 éléments locaux suivent un son en même temps, et un seul se déplace vraiment. Le feuillage, l'eau et les troncs restent sur tout le dôme.
+6. **Son bref = place prise à l'attaque puis figée ; son long = il glisse**, avec une moyenne de 1 à 3 s. Jamais de saut d'un bord à l'autre pour une ligne continue.
+7. **Le côté se voit sans vider l'autre** : au plus deux fois plus de lumière du côté du son ; pas de moitié de dôme noire.
+8. **Changer la place d'un son ne change que la place** des animations : jamais leur moment, leur couleur, leur durée ni leur effet, et aucune animation n'est créée. C'est pour cela qu'il n'y a pas de « repositionnement par IA » : les events suivent tout seuls, l'auteur voit la liste à la fin de la création de l'ambisonie et décoche ceux qui doivent rester (`fixes`), ou coupe tout (`follow:false`).
+9. **Anim de base ou secondaire créée et locale : elle porte `son`** dès que son effet sait le lire. Dans une phase déjà validée, on ne l'ajoute pas sans demande.
+10. **Audio changé (même durée) : analyse à refaire d'abord** ; les directions et les instants ne valent que pour le fichier analysé.
+
+**Technique**
+- **Mesure** : `tools/positions.py` → `positions.js` (`window.POS`), dans chaque analyse : une direction toutes les 0,1 s par stem, bande du mix et piste séparée ; une direction et une origine par chant de `voix.js`. Sans stems, les bandes du mix suffisent ; mix mono = tout centré.
+- **Activer** dans `fxmap.js` ou un event : `son:1` (source habituelle de l'effet) ou `son:'wind'` (drums, bass, vocals, other, guitar, piano, wind, reverb, low, lowmid, mid, high, nom d'une piste séparée ; son ajouté dans AMBISONIE : `'aj:<nom du fichier>'`). Sans `son`, une anim de base ne change pas.
+- **Events** (`sonEv()`, `sonAuto()`, `leanApply()` du template) : source = celle qui attaque ou domine au début de l'event, avec préférence pour un son nettement placé. Un effet qui lit `p.th`, `p.ang` ou `evTh(p)` naît à la place du son ; tout autre effet **penche** (plus lumineux du côté du son) et suit ses déplacements. `son:0` désactive. Exclus : `Noir`, `Fade`, `Vibration`, aperçu de la banque. Le survol dans le journal dit quel son est suivi.
+- **Sons ajoutés** : force lue dans la carte ambisonique (`ajEnv()`), donc prise en compte une fois le son **dans le fichier** ; sa place, elle, est suivie en direct.
+- **Effets prêts** : Chants (direction de chaque chant), Coassée, Volute (+ `vents:1`), Clarines, Peaux, Claves ; tout event réglé par `th` / `ang` / `rad`.
+- **Écrire un nouvel effet local** : `d=sonDir(source,t)` puis `[angle,rayon]=sonPlace(d,angle0,rayon0)` et `sonNear(nœuds,angle,rayon)`. Écart stéréo amplifié × 2,2 ; moins de 1,2 dB d'écart = centré.
+- **Limites** : une ligne continue (Volute) suit environ 2 fois sur 3 les sons brefs ; mesures ignorées si la durée du mix a changé.
+
+
+## Style global du mix
+Le bloc `STYLE-MIX` de `mixes/<mix>/CONTEXT.md` (description globale + nuancier, écrit par « ⚙ Gérer ce Mix ») s’applique à toute création d’animation : s’inspirer des couleurs et de leurs nuances. Le descriptif d’une phase prévaut.

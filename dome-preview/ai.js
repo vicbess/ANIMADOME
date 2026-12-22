@@ -6,7 +6,7 @@
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const call=act=>fetch('/api/ai?do='+act,{ method:'POST', headers:{ 'X-Animadome':'1' } }).then(r=>r.text());
   const css=document.createElement('style');
-  css.textContent='#aiBar{display:flex;gap:8px;align-items:center;justify-content:center;margin:0 28px 6px;font-size:12px} #aiBar .chip{font-size:12px;padding:3px 10px} #aiState{opacity:.75;flex:0 1 auto;min-width:0} #aiState:empty{display:none}'
+  css.textContent='#aiBar{display:flex;gap:8px;align-items:center;justify-content:center;margin:0 28px 6px;font-size:12px} #aiBar .chip{font-size:12px;padding:3px 10px} #aiState:not(:empty){color:#4ade80;font-weight:600} #aiState{flex:0 1 auto;min-width:0} #aiState:empty{display:none}'
     +'#aiLog{display:none;max-height:22vh;overflow:auto;font-size:12px;line-height:1.45;background:#0b0b10;border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin-bottom:6px;white-space:pre-wrap;word-break:break-word} #aiLog .me{color:#ffb86b} #aiLog .st{opacity:.6} #aiLog .er{color:#ff8a80} #aiBar.flash{outline:2px solid #ffd84d;outline-offset:3px;border-radius:6px}';
   document.head.appendChild(css);
   const bar=document.createElement('div'); bar.id='aiBar';

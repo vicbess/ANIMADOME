@@ -25,7 +25,7 @@ if (-not $chk.ok) { L ("ERREUR OUTILS: manquants : " + ($chk.missing -join ', ')
 $py = $chk.python
 $tracksDir = Join-Path $MixDir 'tracks'
 if ($Tracks -and -not (Get-ChildItem $tracksDir -File -ErrorAction SilentlyContinue)) { Fail 3 "aucune piste dans $tracksDir" }
-if (-not $Tracks -and (Test-Path $tracksDir)) { Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue }   # sans -Tracks, l'audio à lire est la seule piste
+if (-not $Tracks -and (Test-Path $tracksDir)) { Add-Type -AssemblyName Microsoft.VisualBasic; try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($tracksDir, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue } }   # sans -Tracks, l'audio à lire est la seule piste (les copies de pistes d'une ancienne version vont à la corbeille)
 
 # l'audio à lire doit être calé sur les audios analysés, sinon les animations partent avant ou après le son (MP3 exporté sans étiquette : 47 ms de retard) : mesuré et corrigé avant tout calcul
 $cale = ''
@@ -66,19 +66,36 @@ try {
   # direction gauche / droite de chaque son (positions.js) : lue par la page ; un échec ici ne bloque pas l'analyse
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'positions.py') $MixDir --stems $sd 2>&1 | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { L "positions gauche/droite non calculées (code $LASTEXITCODE) : l'analyse continue" }
-  # case « Supprimer stems après analyse » décochée : batterie, basse, voix et reste gardés (FLAC) pour l'ambisonie ; sinon effacés avec le dossier de travail
+  # case « Garder les stems » cochée : batterie, basse, voix et reste gardés (FLAC), pour déplacer un instrument dans l'ambisonie ; sinon effacés : leurs courbes et leurs directions sont enregistrées et suffisent à la page
   $ty = Join-Path $MixDir 'analysis-types.json'
   if ((Test-Path -LiteralPath $ty) -and (Get-Content -LiteralPath $ty -Raw -Encoding UTF8 | ConvertFrom-Json).keepStems) {
     $keep = Join-Path (Join-Path (Join-Path $MixDir 'ambisonie') 'stems') (Split-Path $sd -Leaf); New-Item -ItemType Directory -Force $keep | Out-Null
     $fr = @{ drums = 'batterie'; bass = 'basse'; vocals = 'voix'; other = 'reste' }
     foreach ($k in $fr.Keys) { $src = Join-Path $sd "$k.wav"; $dst = Join-Path $keep ($fr[$k] + '.flac'); if ((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dst)) { & ffmpeg -hide_banner -nostdin -loglevel error -y -i $src -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 $dst 2>&1 | ForEach-Object { L $_ } } }
     L "Stems gardés pour l'ambisonie : $keep"
+  } else {
+    $nm = $drums.Directory.Name; $pj = Join-Path $MixDir 'positions.js'; $txt = ''; if (Test-Path -LiteralPath $pj) { $txt = [IO.File]::ReadAllText($pj) }
+    foreach ($s in @(@($nm, 'bass'), @("$nm-vents", 'wind'), @("$nm-reverb", 'reverb'))) {
+      $d = Join-Path (Join-Path (Join-Path $MixDir 'ambisonie') 'stems') $s[0]
+      if ((Test-Path -LiteralPath $d) -and $txt.Contains('"' + $s[1] + '"')) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue; L "Stems effacés (courbes et directions gardées) : $($s[0])" }
+    }
   }
   L "ETAPE 4/4 : kicks, frappes et temps appliqués au mix"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'apply-analysis-v2.py') $MixDir | ForEach-Object { L $_ }
   if ($LASTEXITCODE -ne 0) { Fail 7 "application de l'analyse en échec" }
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
-if ($Tracks) { L "Suppression des copies de pistes (inutiles après l'analyse)"; Remove-Item $tracksDir -Recurse -Force -ErrorAction SilentlyContinue }
+if ($Tracks) {   # copies des pistes de l'auteur : gardées (meilleure qualité que l'audio de lecture, et déplaçables dans l'ambisonie), en FLAC sans perte
+  foreach ($w in Get-ChildItem -LiteralPath $tracksDir -File | Where-Object { $_.Extension -match '^\.(wav|aif|aiff)$' }) {
+    $o = [IO.Path]::ChangeExtension($w.FullName, '.flac'); & ffmpeg -hide_banner -nostdin -loglevel error -y -i $w.FullName -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 $o 2>&1 | ForEach-Object { L $_ }
+    if ($LASTEXITCODE -eq 0) { Remove-Item -LiteralPath $w.FullName -Force; L "Piste gardée en FLAC : $($w.BaseName)" } else { Remove-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue }
+  }
+}
+# empreinte de l'audio analysé : la page prévient si le fichier change ensuite, même à durée égale
+$ai = Get-Item -LiteralPath $audio
+[IO.File]::WriteAllText((Join-Path $MixDir 'analysis-audio.json'), (ConvertTo-Json @{ taille = $ai.Length; date = [string]$ai.LastWriteTimeUtc.Ticks; md5 = (Get-FileHash -LiteralPath $audio -Algorithm MD5).Hash }), (New-Object System.Text.UTF8Encoding($false)))
+# ambisonie du mix entier : créée toute seule, en arrière-plan ; un échec ici ne change rien à l'analyse
+$amb = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ambi.ps1') -Do auto -Mix (Split-Path $MixDir -Leaf)
+if ("$amb" -match '^OK') { L "AMBISONIE : création lancée en arrière-plan" } else { L "AMBISONIE : non créée ($amb)" }
 if ($cale) { L $cale }
 L "TERMINE : recharge la page pour utiliser la nouvelle analyse."
 exit 0

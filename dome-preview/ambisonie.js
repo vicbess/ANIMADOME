@@ -1,9 +1,12 @@
 /* Ambisonie : tout ce qui concerne le son dans le dôme.
-   - Onglet « Ambisonie » (panneau de droite) : choix des sons convertis à écouter / afficher (coché = entendu + carte + croix),
-     réglages d'affichage, bouton « Créer Ambisonie… » qui ouvre la fenêtre de création (sons, placement, conversion).
+   - Le mix entier est mis dans le dôme tout seul, à la fin de l'analyse (tools/run-analysis.ps1 → tools/ambi.ps1 -Do auto).
+   - Onglet « Ambisonie » (panneau de droite) : ajouter des sons, les placer, les animer, puis « Ajouter à l'ambisonie » ; réglages du fichier.
+     RÈGLE : le son de départ (S.base) est le mix entier OU les pistes de l'auteur OU un jeu de stems, jamais deux à la fois (la musique compterait double).
+     Des sons non déplacés, additionnés, donnent exactement le mix encodé d'un bloc : séparer ne sert qu'à déplacer.
    - Bouton « Visualiser ambisonie » dans la barre des vues : carte d'influence sous les LEDs de la vue 2D, croix des sons placés, points cardinaux.
-   - Dans l'onglet, chaque son converti est lu à part (copie d'écoute MP3) à la place de l'audio du mix, pour pouvoir le couper ;
+   - Dans l'onglet, dès qu'il y a autre chose que le mix, chaque son est lu à part (copie d'écoute MP3) à la place de l'audio du mix, pour pouvoir le couper ;
      la timeline y est en lecture seule (window.AMBI_LOCK, lu par show.template.html).
+   - Textes d'explication sur l'ambisonie : classe .ambiTxt (bleu clair, liseré), partout dans l'outil, pour ne pas les confondre avec le reste.
    Conversion : tools/ambi.ps1 via /api/rec-ambi. Encodeur stéréo -> ambisonie de Benoît Maillet (BimBim134/ambisonic).
    Convention ambiX : azimut 0 = nord (haut de la vue 2D), +90 = ouest ; élévation 0 = horizon, 90 = sommet. */
 (function(){
@@ -12,13 +15,12 @@
   const dome=document.getElementById('dome'), player=document.getElementById('au'), wrap=dome&&dome.parentElement;
   const BANDS=['200,70,40','60,170,95','60,120,200'];   /* couleurs grave / médium / aigu, atténuées : lisibles sans éblouir */
   const GKEY='animadome.ambiGuide', VKEY='animadome.ambiView', MKEY='animadome.ambiMute.'+slug;
-  const DEF={ order:2, mode:'around', spread:1.5, height:60, front:0, gain:1, format:'wv', outAudio:true, outGuide:true, outStems:true };
+  const DEF={ base:'mix', order:2, mode:'around', spread:1.5, height:60, front:0, format:'wv', follow:true };
   const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const api=(act,body)=>fetch('/api/rec-ambi?do='+act+'&mix='+qm,{ method:'POST', headers:{ 'X-Animadome':'1' }, body:body||'' }).then(r=>r.text());
   const norm=p=>String(p).replace(/\\/g,'/').toLowerCase();
   const base=p=>String(p).split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
-  const parentOfStem=p=>{ const a=String(p).split('/'); return a.length>2 ? a[a.length-2] : ''; };
-  let info=null, S=null, win=null /* onglet */, conv=null /* fenêtre « Créer Ambisonie » */, polling=false, guide=null, guideStamp='', loadErr='', note='';
+  let info=null, S=null, win=null /* onglet */, polling=false, guide=null, guideStamp='', loadErr='', TL=null /* liste des sons, refaite quand quelque chose change */, avant=null /* place des events avant la création */;
   const VIEWDEF=()=>({ bands:[true,true,true], focus:40, contrast:false, mean:true });
   let view=VIEWDEF();   /* affichage seulement : ne change pas le fichier ; remis par défaut quand on quitte l'onglet */
   try{ Object.assign(view,JSON.parse(localStorage.getItem(VKEY)||'{}')); delete view.attacks; }catch(e){}
@@ -28,42 +30,45 @@
 
   /* ---------- réglages de création ---------- */
   const newTrack=(path,on)=>({ path, on, mode:'stereo', az:0, el:90, width:60, gain:1 });   /* placement manuel : au centre (sommet) par défaut */
-  const isIn=(list,p)=>{ const f=norm(p); return [].concat(list||[]).some(r=>{ const n=norm(r); return f===n||f.endsWith('/'+n)||n.endsWith('/'+f); }); };
-  function merge(){
-    const sv=info.saved||(S?S:{}), old=(S&&S.tracks)||(sv.tracks)||[], byPath={}; [].concat(old||[]).forEach(t=>{ if(!t.dup) byPath[t.path]=t; });
-    const removed=(S&&S.removed)||sv.removed||[];
-    info.sources=[].concat(info.sources||[]).filter(x=>!isIn(removed,x.path));
-    const src=info.sources, others=src.some(s=>s.group!=='mix');
-    /* nouveaux jeux de stems : chacun redonne toute sa piste (<piste>, <piste>-vents, <piste>-reverb) ; un seul est coché, il remplace la piste */
-    const rootOf=f=>f.replace(/-(vents|reverb)$/,''), keep=new Map();
-    [...new Set(src.filter(s=>s.group==='stems'&&!byPath[s.path]).map(s=>parentOfStem(s.path)))].sort().forEach(f=>{ const r=rootOf(f); if(!keep.has(r)||f===r) keep.set(r,f); });
-    const tracks=src.map(s=>{
-      const t=byPath[s.path]||newTrack(s.path, s.group!=='mix'||!others);
-      if(!byPath[s.path]&&s.group==='stems'){ const f=parentOfStem(s.path); t.on=keep.get(rootOf(f))===f; }
-      if(s.group!=='stems' && keep.has(base(s.path))) t.on=false;   /* les stems remplacent le fichier dont ils sortent (sinon le son compte deux fois) */
-      if(t.mode==='stereo'&&t.az===0&&t.el===30) t.el=90;   /* jamais placé : ancien défaut (nord, 30°) remplacé par le centre */
-      if(t.mode==='stems'&&src.some(x=>x.group==='stems'&&parentOfStem(x.path)===base(t.path))) t.mode='stereo';   /* séparation faite : ses stems sont dans la liste */
-      return t;
-    });
-    [].concat(old||[]).filter(t=>t.dup).forEach(c=>{ let i=-1; tracks.forEach((t,k)=>{ if(t.path===c.path) i=k; }); if(i>=0) tracks.splice(i+1,0,c); });   /* copies d'un son placé : après leur original */
-    const g={}; for(const k in DEF) g[k]=(S&&S[k]!=null)?S[k]:(sv[k]!=null?sv[k]:DEF[k]);
+  const srcOf=t=>[].concat((info&&info.sources)||[]).find(s=>s.path===t.path)||{ path:t.path, label:base(t.path), group:t.add?'ajoutés':'', missing:false };
+  const isMix=t=>srcOf(t).group==='mix', isAdd=t=>srcOf(t).group==='ajoutés';
+  const inBase=s=>S.base==='pistes'?s.group==='pistes':S.base.startsWith('stems')?s.group==='stems'&&S.base==='stems:'+s.set:s.group==='mix';
+  function merge(){   /* réglages enregistrés + fichiers présents ; une seule base active à la fois, les sons ajoutés toujours actifs */
+    const sv=S||info.saved||{}, old=[].concat(sv.tracks||[]), byPath={}; old.forEach(t=>{ if(!t.dup) byPath[t.path]=t; });
+    const src=info.sources=[].concat(info.sources||[]), g={}; for(const k in DEF) g[k]=sv[k]!=null?sv[k]:DEF[k];
+    if(!sv.base){ const placed=s=>{ const t=byPath[s.path]; return t&&t.on&&(t.mode==='fixed'||t.mode==='path'); }, p=src.find(s=>(s.group==='pistes'||s.group==='stems')&&placed(s)); if(p) g.base=p.group==='stems'?'stems:'+p.set:'pistes'; }   /* réglages d'avant la 3.0 */
+    if((g.base==='pistes'&&!src.some(s=>s.group==='pistes'))||(g.base.startsWith('stems')&&!src.some(s=>g.base==='stems:'+s.set))) g.base='mix';   /* fichiers disparus : retour au mix entier */
     g.height=[30,60,90].reduce((a,v)=>Math.abs(v-g.height)<Math.abs(a-g.height)?v:a);
-    g.gain=1;
-    S=Object.assign(g,{ tracks, removed:[].concat(removed) });
+    S=Object.assign(g,{ fixes:[].concat(sv.fixes||[]) });
+    const tracks=src.map(s=>{ const t=byPath[s.path]||newTrack(s.path,true); if(t.mode==='stems') t.mode='stereo'; if(s.group==='ajoutés') t.add=true; t.on=s.group==='ajoutés'||inBase(s); return t; });
+    old.filter(t=>t.dup).forEach(c=>{ let i=-1; tracks.forEach((t,k)=>{ if(t.path===c.path) i=k; }); if(i>=0){ c.on=tracks[i].on; tracks.splice(i+1,0,c); } });   /* copies d'un son placé : après leur original */
+    const rang=t=>isMix(t)?0:isAdd(t)?2:1; S.tracks=tracks.map((t,i)=>[rang(t),i,t]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]); TL=null;
   }
+  const active=()=>S?S.tracks.filter(t=>t.on):[];
+  const placed=t=>t.mode==='fixed'||t.mode==='path';
   let saveTimer=0;
-  function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ if(window.AMBI_PLACE) AMBI_PLACE(S);   /* les animations qui suivent le son se replacent tout de suite */ api('start',JSON.stringify(Object.assign({ saveOnly:true },S))).catch(()=>{}); },600); }
+  const saveNow=()=>{ clearTimeout(saveTimer); saveTimer=0; return api('start',JSON.stringify(Object.assign({ saveOnly:true },S))).catch(()=>{}); };
+  function save(){ TL=null; clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ if(window.AMBI_PLACE) AMBI_PLACE(S);   /* les animations qui suivent le son se replacent tout de suite */ saveNow(); },600); }
 
   async function refresh(){
     let txt; try{ txt=await api('list'); info=JSON.parse(txt); loadErr=''; }
     catch(e){ loadErr=/^KO route|^$/.test(txt||'')?'Le serveur local est une ancienne version : ferme sa fenêtre et relance RUN_ANIMADOME.':('Serveur : '+(txt||e.message)); render(); return; }
-    merge(); if(window.AMBI_PLACE&&info.saved) AMBI_PLACE(S); loadGuide(); render();
-    if(info.job && info.job.running) poll();
+    merge(); window.AMBI_CHANGED=!!info.audioChanged; if(window.AMBI_PLACE&&info.saved) AMBI_PLACE(S); loadGuide(); render();
+    if(info.job && info.job.running) poll(); else prep();
   }
   function loadGuide(){
     const st=info.guide; if(!st||st==='0'||st===guideStamp) return; guideStamp=st;
     const sc=document.createElement('script'); sc.src=mixPath('ambisonie/ambi-guide.js')+'?v='+st;
-    sc.onload=()=>{ guide=window.AMBI_GUIDE; if(guide&&guide.shared&&!(info&&info.saved)&&window.AMBI_PLACE) AMBI_PLACE(Object.assign({},guide.shared,{ tracks:guide.shared.tracks.map(t=>Object.assign({ on:true, path:t.name },t)) })); sc.remove(); render(); }; document.body.appendChild(sc);
+    sc.onload=()=>{ guide=window.AMBI_GUIDE; TL=null; if(window.AMBI_PLACE&&S&&info.saved) AMBI_PLACE(S); if(guide&&guide.shared&&!(info&&info.saved)&&window.AMBI_PLACE) AMBI_PLACE(Object.assign({},guide.shared,{ tracks:guide.shared.tracks.map(t=>Object.assign({ on:true, path:t.name },t)) })); sc.remove(); render(); }; document.body.appendChild(sc);
+  }
+  /* son pas encore dans le fichier ambisonique : le serveur prépare une copie d'écoute et sa carte (job « prep »), pour l'entendre et le placer tout de suite */
+  const prepG={}, tried=new Set();
+  function prep(){
+    if(!guide||guide.shared||!info.scene) return; const todo=[];
+    active().forEach(t=>{ if(t.dup||isMix(t)) return; const s=srcOf(t); if(s.missing) return; const known=scIdx(t,true).length>0;
+      if(!known&&s.guideOk&&!prepG[t.path]){ prepG[t.path]={}; fetch(mixPath(s.guide)+'?'+Date.now()).then(r=>r.text()).then(x=>{ const g=JSON.parse(x.slice(x.indexOf('{'),x.lastIndexOf('}')+1)); prepG[t.path]={ rate:g.rate, v:g.tracks[0].v }; TL=null; render(); }).catch(()=>{ delete prepG[t.path]; }); }
+      if((!s.listenOk||(!known&&!s.guideOk))&&!tried.has(t.path)) todo.push(t.path); });
+    if(!todo.length) return; todo.forEach(p=>tried.add(p)); saveNow().then(()=>api('prep',JSON.stringify({ paths:todo }))).then(r=>{ if(String(r).startsWith('OK')){ info.job={ type:'prep', running:true, progress:0, label:'préparation' }; renderJob(); poll(); } else todo.forEach(p=>tried.delete(p)); });
   }
   /* travail en arrière-plan : même barre (sous la timeline) que l'analyse de « Select Audio files », puis une fenêtre à la fin */
   let bar=null;
@@ -72,17 +77,20 @@
     if(!j||!j.running){ if(bar){ bar.remove(); bar=null; } return; }
     if(!bar){ bar=document.createElement('div'); bar.id='ambiJobBar'; bar.style.cssText='position:absolute;height:14px;z-index:35;background:#1a1a28;border:1px solid #3a3a52;border-radius:4px;overflow:hidden;box-sizing:border-box';
       bar.innerHTML='<div class="anaF" style="position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#ff9f43,#ff5fa2);transition:width .6s"></div><div class="anaT" style="position:absolute;left:0;right:0;top:0;text-align:center;font:600 10px/12px system-ui;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap"></div><button title="Annuler la création" style="position:absolute;right:2px;top:-1px;background:none;border:0;color:#fff;font:700 11px/12px system-ui;padding:0 4px">✕</button>';
-      bar.querySelector('button').onclick=()=>{ if(confirm('Annuler la création de l’ambisonie ?')) api('cancel'); }; document.body.appendChild(bar); }
+      bar.querySelector('button').onclick=()=>{ if(confirm('Annuler ce travail ?')) api('cancel'); }; document.body.appendChild(bar); }
     bar.querySelector('.anaF').style.width=Math.round(100*j.progress)+'%'; bar.querySelector('.anaT').textContent='Ambisonie · '+(j.label||'démarrage')+' · '+Math.round(100*j.progress)+' %'; barPlace();
   }
   function donePop(j){
-    if(!j||/annulé/.test(j.log||'')) return;
+    if(!j||j.type==='prep'&&j.ok||/annulé/.test(j.log||'')) return; const exp=j.type==='export', create=j.type==='encode'&&j.ok;
+    const L=create&&window.sonMap&&S&&S.follow!==false?sonMap().filter(x=>{ const a=avant&&avant.get(x.key); return x.src.startsWith('aj:')?!(a&&a.src===x.src):avant&&(a?a.src+a.cote:'')!==x.src+x.cote; }):[]; avant=null;
     const m=document.createElement('div'); m.id='verModal';
-    m.innerHTML='<div class="vm-box" style="width:min(440px,94vw)"><div class="vm-h"><b>'+(j.ok?'Ton ambisonie est prête !':'La création de l’ambisonie a échoué')+'</b><button class="chip vm-x">×</button></div><div class="vm-b"><div class="vm-t">'
-      +(j.ok?(j.lowered?'La somme des sons saturait : le volume a été baissé automatiquement.':/clipped/.test(j.log||'')?'Le son sature : baisse le volume d’un des sons.':'Écoute-la dans l’onglet Ambisonie.'):'Les fichiers déjà créés avant n’ont pas été remplacés.<pre style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto">'+esc(j.log||'')+'</pre>')
-      +'</div><div class="vm-r" style="justify-content:flex-end"><button class="chip" data-x>Fermer</button></div></div></div>';
+    m.innerHTML='<div class="vm-box" style="width:min(520px,94vw);max-height:84vh;overflow:auto"><div class="vm-h"><b>'+(j.ok?(exp?'Copie terminée':'Ton ambisonie est prête !'):j.type==='prep'?'La préparation du son a échoué':exp?'La copie a échoué':'La création de l’ambisonie a échoué')+'</b><button class="chip vm-x">×</button></div><div class="vm-b">'
+      +(j.ok?(exp?'':'<div class="vm-t">'+(j.lowered?'La somme des sons saturait : le volume a été baissé automatiquement. ':'')+'Écoute-la dans l’onglet AMBISONIE.</div>'):'<div class="vm-t">Les fichiers déjà créés avant n’ont pas été remplacés.<pre style="white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto">'+esc(j.log||'')+'</pre></div>')
+      +(L.length?'<div class="ambiTxt">'+L.length+(L.length>1?' events changent de place pour suivre leur son':' event change de place pour suivre son son')+'. Leur moment, leur couleur et leur effet ne changent pas. Décoche ceux qui doivent rester où ils étaient.</div><div style="max-height:34vh;overflow:auto">'+L.map(x=>'<label class="vm-t" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" checked data-fix="'+esc(x.key)+'"><span>'+fmtT(x.on)+' · <b>'+esc(x.name)+'</b> suit '+esc(x.quoi)+'</span></label>').join('')+'</div>':'')
+      +'<div class="vm-r" style="justify-content:flex-end">'+(L.length>1?'<button class="chip" data-none>Tout décocher</button>':'')+'<button class="chip" data-x>'+(L.length?'Valider':'Fermer')+'</button></div></div></div>';
     const old=document.getElementById('verModal'); if(old) old.remove(); document.body.appendChild(m);
-    m.addEventListener('click',e=>{ if(e.target===m||e.target.closest('.vm-x,[data-x]')) m.remove(); });
+    m.addEventListener('change',e=>{ const k=e.target.dataset.fix; if(!k||!S) return; S.fixes=S.fixes.filter(x=>x!==k); if(!e.target.checked) S.fixes.push(k); save(); });
+    m.addEventListener('click',e=>{ if(e.target.closest('[data-none]')){ m.querySelectorAll('[data-fix]').forEach(c=>{ c.checked=false; }); S.fixes=[...new Set(S.fixes.concat(L.map(x=>x.key)))]; save(); return; } if(e.target===m||e.target.closest('.vm-x,[data-x]')) m.remove(); });
   }
   async function poll(){
     if(polling) return; polling=true;
@@ -91,10 +99,11 @@
       let j; try{ j=JSON.parse(await api('status')); }catch(e){ continue; }
       info.job=j; renderJob(); barUI(j); if(!j.running) break;
     }
-    polling=false; const last=info.job; barUI(null); donePop(last); stopPlayers(); await refresh(); if(info){ info.job=last; renderJob(); }
+    polling=false; const last=info.job; barUI(null); stopPlayers(); if(last.type==='encode'){ if(saveTimer) await saveNow(); S=null; undoS.length=redoS.length=0; tried.clear(); for(const k in prepG) delete prepG[k]; } await refresh(); if(info&&!(info.job&&info.job.running)){ info.job=last; renderJob(); }
+    if(last.type==='encode'&&last.ok) for(let i=0;i<40&&guideStamp&&!guide;i++) await new Promise(r=>setTimeout(r,250)); if(last.type==='encode') await new Promise(r=>setTimeout(r,1200)); donePop(last);
   }
 
-  /* ---------- fenêtre « Stems à séparer » (avant une analyse) : stems en plus, gardés pour l'ambisonie ---------- */
+  /* ---------- fenêtre « Stems à séparer » (avant une analyse) : stems en plus ---------- */
   window.askStems=()=>new Promise(res=>{
     const opt=[['6s','Guitare et piano','Demucs 6 stems. Le piano attrape une partie des claviers et synthés. Environ +50 % sur la séparation.'],
       ['wind','Instruments à vent (bois)','Modèle UVR « Wind Inst ». Environ +10 min pour un mix d’une heure.'],
@@ -103,9 +112,9 @@
     m.innerHTML='<div style="width:min(520px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:13px;color:var(--fg);line-height:1.5">'
       +'<div style="font-weight:700;font-size:14px;margin-bottom:6px">Stems à séparer</div>'
       +'<div style="color:var(--mut)">La piste <b>Musique</b> (ou l’audio A s’il n’y en a pas) est toujours séparée en <b>batterie, basse, voix, reste</b> (et la batterie en éléments) : l’analyse en a besoin pour caler les animations.</div>'
-      +'<div style="margin:8px 0 2px;font-weight:600">En plus, pour l’ambisonie (n’agit pas sur les animations) :</div>'
+      +'<div style="margin:8px 0 2px;font-weight:600">En plus (facultatif) : chaque stem donne une courbe et une direction que les animations peuvent suivre</div>'
       +opt.map(o=>'<label style="display:flex;gap:6px;align-items:flex-start;margin:4px 0;color:var(--fg)"><input type="checkbox" value="'+o[0]+'" style="margin-top:4px"><span><b>'+o[1]+'</b><br><span style="color:var(--mut);font-size:12px">'+o[2]+'</span></span></label>').join('')
-      +'<div style="color:var(--mut);font-size:12px">Utile seulement si la musique contient ces instruments. Les fichiers vont dans l’onglet Ambisonie, « Créer Ambisonie… ».</div>'
+      +'<div style="color:var(--mut);font-size:12px">Utile seulement si la musique contient ces instruments.</div>'
       +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="chip" data-r="0">Annuler</button><button class="chip am-go" data-r="1">Lancer l’analyse</button></div></div>';
     document.body.appendChild(m);
     m.addEventListener('click',e=>{ const b=e.target.closest('[data-r]'); if(!b&&e.target!==m) return; const ok=b&&b.dataset.r==='1'; const v=[...m.querySelectorAll('input:checked')].map(x=>x.value); m.remove(); res(ok?v:null); });
@@ -113,193 +122,170 @@
 
   /* ---------- styles ---------- */
   const css=document.createElement('style');
-  css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto} #ambiWin > *{flex:none} #ambiWin .am-final{margin-top:auto;position:sticky;bottom:-8px;margin-bottom:-8px;display:flex;justify-content:flex-end;padding:8px 0 4px;background:var(--panel);box-shadow:0 -6px 8px #0006} #ambiWin .am-final button{background:linear-gradient(90deg,#ff9f43,#ff5fa2);border:0;color:#16161f;font-weight:700;font-size:13px;padding:8px 16px} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
-    +'#ambiConv{position:fixed;inset:0;background:#000a;z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding-top:5vh} #ambiConv .am-box{width:min(680px,94vw);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:12px;color:var(--fg)}'
-    +':is(#ambiWin,#ambiConv) button{font-size:12px;padding:4px 10px} :is(#ambiWin,#ambiConv) input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
-    +':is(#ambiWin,#ambiConv) select{font-size:12px;padding:2px 4px} .am-t{border-top:1px solid var(--line);padding:6px 0} .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} .am-n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-    +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} :is(#ambiWin,#ambiConv) pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
-    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2;mix-blend-mode:screen} .am-box-intro{border:1px solid var(--line);border-radius:8px;padding:8px 12px;line-height:1.5;color:var(--mut)}';
-  css.textContent+='#ambiConv .am-box{padding:20px 26px!important;line-height:1.6} #ambiConv .am-t{padding:14px 0} #ambiConv .am-t .am-t{padding:10px 0} #ambiConv .am-r{gap:14px;margin:9px 0} #ambiConv .am-h{margin:0 0 10px;display:flex;gap:8px;align-items:center} #ambiConv .am-sub{font-size:11px;margin-bottom:10px} #ambiConv .am-job{margin-top:8px}';
-  css.textContent+='#ambiWin{line-height:1.6;padding:4px 6px} #ambiWin .am-box-intro{padding:12px 14px} #ambiWin .am-t{padding:16px 0} #ambiWin .am-r{gap:12px;margin:11px 0} #ambiWin .am-h{margin:0 0 12px;overflow-wrap:anywhere} #ambiWin{overflow-x:hidden!important} #ambiWin{line-height:1.8;padding:0 10px 8px} #ambiWin .am-box-intro{padding:16px 18px} #ambiWin .am-t{padding:24px 0} #ambiWin .am-r{gap:14px;margin:18px 0} #ambiWin .am-h{margin:0 0 18px} #ambiWin .am-selrow{background:#ff9f4526;outline:1px solid #ff9f45;border-radius:6px;padding:6px 8px}';
+  css.textContent='#ambiWin{display:none;font-size:12px;color:var(--fg)} .side.ambimode > #ambiWin{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto} #ambiWin > *{flex:none} #ambiWin .am-final{margin-top:auto;position:sticky;bottom:-8px;margin-bottom:-8px;display:flex;justify-content:flex-end;padding:8px 0 4px;background:var(--panel);box-shadow:0 -6px 8px #0006} #ambiWin .am-final{gap:8px} #ambiWin .am-final [data-a=encode]:not(:disabled){background:linear-gradient(90deg,#ff9f43,#ff5fa2);border:0;color:#16161f;font-weight:700;font-size:13px;padding:8px 16px} .side.ambimode > :not(.tabs):not(#ambiWin):not(.promptbox){display:none !important} .side.ambimode .promptbox{order:9}'
+    +'#ambiWin button{font-size:12px;padding:4px 10px} #ambiWin input[type=number]{width:54px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}'
+    +'#ambiWin select{font-size:12px;padding:2px 4px} .am-t{border-top:1px solid var(--line);padding:6px 0} .am-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0} .am-n{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    +'.am-m{color:var(--mut)} .am-h{font-weight:700;font-size:13px;margin:2px 0 4px} .am-bar{height:6px;background:#262638;border-radius:3px;overflow:hidden} .am-bar i{display:block;height:100%;background:#ff9f45} #ambiWin pre{white-space:pre-wrap;word-break:break-word;color:var(--mut);font-size:11px;margin:4px 0;max-height:110px;overflow:auto}'
+    +'.am-go{background:#2a1a10!important;border-color:#6a3a1a!important} #ambiCv{position:absolute;pointer-events:none;z-index:2;mix-blend-mode:screen}';
+  css.textContent+='#ambiWin{line-height:1.55;padding:0 10px 8px;overflow-x:hidden!important} #ambiWin .am-t{padding:12px 0} #ambiWin .am-r{gap:8px 12px;margin:8px 0} #ambiWin .am-h{margin:0 0 6px;overflow-wrap:anywhere} #ambiWin .am-selrow{background:#ff9f4526;outline:1px solid #ff9f45;border-radius:6px;padding:4px 8px} #ambiWin summary{cursor:pointer;font-weight:700;font-size:13px} #ambiWin details>.am-r:first-of-type{margin-top:10px} #ambiWin .am-tag{font-size:11px;border-radius:4px;padding:0 6px;background:#4a3410;color:#ffc56b} #ambiWin input.am-time{width:58px;background:#262638;color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font:inherit}';
+  css.textContent+='.ambiTxt{color:#9fdcf0;background:#2f9fc01c;border-left:3px solid #3fb6dc;border-radius:0 6px 6px 0;padding:6px 10px;margin:8px 0;font-size:12px;line-height:1.5;text-align:left} .ambiTxt b{color:#d3f1fb} .ambiTxt.warn{color:#ffcf8a;background:#ff9f4518;border-left-color:#ff9f45}';
   document.head.appendChild(css);
 
   const warn=(tool,txt)=>' <span class="toolWarn" data-tool="'+tool+'" title="'+txt+'" style="margin:0 0 0 4px"></span>';
   const num=(k,v,step,min,max,extra)=>'<input type="number" data-k="'+k+'" value="'+v+'" step="'+step+'" min="'+min+'" max="'+max+'" '+(extra||'')+'>';
   const credit='<div class="am-m" style="margin-top:8px">Encodeur stéréo → ambisonie : Benoît Maillet (<a href="https://github.com/BimBim134/ambisonic" target="_blank" rel="noopener" style="color:inherit">BimBim134/ambisonic</a>).</div>';
 
-  /* ---------- fenêtre « Créer Ambisonie » ---------- */
-  function soundsHtml(){
-    const m={}; [].concat(info.sources||[]).forEach(s=>{ m[s.path]=s; });
-    const kind={ mix:'audio du mix', pistes:'piste', stems:'stem', 'ajoutés':'ajouté' };
-    let h='<div class="am-t"><div class="am-h">1 · <button class="chip" data-a="add" title="Ajouter des fichiers son (WAV, FLAC, MP3) ; ils restent à leur place sur ton ordinateur, rien n’est copié">+ Ajouter audios</button><span class="am-m" style="font-weight:400;font-size:11px">(en bonne qualité)</span></div>'
-      +'<div class="am-m am-sub">Somme d’audios formant le mix + nouveaux audios à rajouter. N’ajoute PAS deux fois le même son !</div>';
-    S.tracks.forEach((t,i)=>{
-      const s=m[t.path]||{ label:base(t.path), group:'ajoutés', mb:'?' };
-      h+='<div class="am-t" data-i="'+i+'"><div class="am-r"><input type="checkbox" data-k="on" title="Mettre ce son dans le fichier ambisonique" '+(t.on?'checked':'')+'><span class="am-n" title="'+esc(t.path)+'">'+esc(s.label)+(t.dup?' (copie '+t.dup+')':'')+'</span>'
-        +'<span class="am-m">'+(kind[s.group]||esc(s.group))+(s.missing?' · introuvable':' · '+s.mb+' Mo')+'</span><span style="margin-left:auto;display:flex;gap:6px;align-items:center">'
-        +(s.group==='ajoutés'||t.dup?'<button class="chip" data-a="remove" title="Retirer de la liste (le fichier n’est pas effacé)">✕</button>':'')+'</span></div>';
-      if(t.on){
-        const done=[].concat(info.sources||[]).some(x=>x.group==='stems'&&parentOfStem(x.path)===base(t.path)), canStems=s.group!=='stems'&&!s.missing&&!done;
-        const opt=(v,txt)=>'<option value="'+v+'"'+((t.mode==='path'?'fixed':t.mode)===v?' selected':'')+'>'+txt+'</option>';   /* un son animé (clefs de l'onglet) reste en « placement manuel » */
-        h+='<div class="am-r am-m"><select data-k="mode" title="Passage de la stéréo vers une répartition autour du dôme. Stems (pour une MUSIQUE, long) : la séparer d’abord en batterie, basse, voix et reste, à placer ensuite un par un. Les stems extraits partent en répartition auto : tu pourras ensuite les placer dans l’onglet « AMBISONIE ».">'+opt('stereo','répartition auto')+opt('fixed','placement manuel')+(canStems?opt('stems','stems'):'')+'</select>';
-        if(t.mode==='stems') h+=warn('analysis','Nécessite les outils d’analyse (Python, demucs) et ffmpeg')+(S.outStems===false?'<span style="color:#ffb04a">coche « Stems » dans les outputs</span>':'');
-        if(done) h+='<span title="Les stems de ce son sont dans la liste : ils le remplacent.">stems déjà faits</span>';
-        h+='<label title="Gain de ce son (1 = inchangé)">gain '+num('gain',t.gain,0.05,0,4)+'</label></div>';
-      }
-      h+='</div>';
-    });
-    if(note) h+='<div style="color:#ffb04a">'+esc(note)+'</div>';
-    return h+'</div>';
-  }
-  const out3=(k,txt,tip,extra)=>'<label title="'+tip+'"><input type="checkbox" data-g="'+k+'" '+(S[k]!==false?'checked':'')+'> '+txt+extra+'</label>';
-  function convertHtml(){
-    const spreads=S.tracks.some(t=>t.on&&(t.mode==='stereo'||t.mode==='stems'));   /* les stems partent en répartition auto tant qu'on ne les a pas placés */
-    let h='';
-    if(spreads){
-    h+='<div class="am-t"><div class="am-h">2 · Réglages</div><div class="am-r"><label title="Comment un son en « répartition auto » est étalé">Répartition périmètre <select data-g="mode"><option value="around"'+(S.mode!=='front'?' selected':'')+'>tout autour (sans avant ni arrière)</option><option value="front"'+(S.mode==='front'?' selected':'')+'>face au nord (Benoît Maillet)</option></select></label>';
-    if(S.mode==='front') h+='<label title="Arc couvert autour du nord. 270° = réglage de Benoît Maillet. Au-delà, un son au milieu de la stéréo ne s’entend presque plus au sud.">ouverture° '+num('spread',Math.round(S.spread*180),15,0,360,'data-g="spread"')+'</label>';
-    h+='<label title="Hauteur atteinte par les sons en répartition auto : 90° = jusqu’au sommet du dôme. 60° par défaut ; à comparer à l’écoute avec 90°.">Répartition hauteur <select data-g="height">'+[30,60,90].map(v=>'<option value="'+v+'"'+(+S.height===v?' selected':'')+'>'+v+'°</option>').join('')+'</select></label></div>'
-      +'<div class="am-r"><label title="Finesse des directions : (ordre + 1)² canaux. Ordre 2 conseillé ; ses 4 premiers canaux forment l’ordre 1.">ordre <select data-g="order">'+[1,2,3].map(o=>'<option value="'+o+'"'+(+S.order===o?' selected':'')+'>'+o+' ('+((o+1)*(o+1))+' canaux)</option>').join('')+'</select></label>'
-      +'<label title="Fait tourner tout le champ sonore (degrés, + = vers l’ouest). 0 = nord en haut de l’écran.">rotation° '+num('front',S.front,5,-180,180,'data-g="front"')+'</label>'
-      +'<label>format <select data-g="format"><option value="wv"'+(S.format==='wv'?' selected':'')+'>WavPack sans perte (.wv)</option><option value="wav"'+(S.format==='wav'?' selected':'')+'>WAV 24 bits</option></select></label></div>'
-      +'</div>';
-    }
-    h+='<div class="am-t"><div class="am-h">'+(spreads?3:2)+' · Outputs</div>'
-      +'<div class="am-r">'+out3('outAudio','Écrire l’audio','Écrit le fichier ambisonique (ambiX) dans mixes/'+esc(slug)+'/ambisonie/',warn('ffmpeg','La compression WavPack nécessite ffmpeg'))
-      +out3('outGuide','Guide visuel','Calcule le guide visuel et les copies d’écoute de chaque son','')
-      +out3('outStems','Stems','Sépare d’abord en stems les musiques réglées sur « stems »','')
-      +'<button class="chip am-go" data-a="encode" style="margin-left:auto" title="Lancer les outputs cochés">Créer</button></div><div class="am-job"></div>';
-    const out=[].concat(info.outputs||[]); if(out.length) h+='<div class="am-m">'+out.map(o=>esc(o.name)+' · '+o.mb+' Mo · '+esc(o.date)).join('<br>')+'</div>';
-    if(!info.encoder) h+='<div style="color:#ff6b6b">Encodeur absent : lance Ambisonie\\ambisonic\\build-cli.ps1 une fois.</div>';
-    return h+'</div>';
-  }
-  function renderConv(){
-    if(!conv) return; const box=conv.querySelector('.am-box');
-    let h='<div class="am-r"><b style="font-size:14px">Créer Ambisonie · '+esc(slug.charAt(0).toUpperCase()+slug.slice(1))+'</b><button class="chip" data-a="closeconv" style="margin-left:auto" title="Fermer (une conversion en cours continue)">✕</button></div>';
-    if(loadErr) h+='<div style="color:#ff6b6b;margin-top:6px">'+esc(loadErr)+'</div>';
-    else if(!info||!S) h+='<div class="am-m">chargement…</div>';
-    else h+=soundsHtml()+convertHtml();
-    const sc=box.scrollTop; box.innerHTML=h+credit; box.scrollTop=sc;
-  }
+  /* ---------- ce qui est déjà dans le fichier ambisonique, ce qui attend ---------- */
+  const scTracks=()=>[].concat((info&&info.scene&&info.scene.tracks)||[]);
+  const same=(t,f)=>{ const p=norm(t.path); return f===p||f.endsWith('/'+p); };
+  function scIdx(t,any){   /* indices d'un son dans la scène écrite ; any = aussi comme morceau du mix (pistes additionnées), pour sa carte */
+    const mix=isMix(t), d=t.dup||0, out=[]; scTracks().forEach((s,i)=>{ if((s.copy||0)===d&&(mix?s.part==='mix':(any||!s.part)&&same(t,norm(s.file)))) out.push(i); }); return out; }
+  const r1=x=>Math.round((+x||0)*100)/100;
+  function stateOf(t){   /* '' = à jour, sinon 'nouveau' ou 'modifié' */
+    const i=scIdx(t); if(!i.length) return 'nouveau'; const s=scTracks()[i[0]], mode=s.path?'path':s.az!=null?'fixed':'stereo';
+    if(mode!==(t.mode==='path'&&!(t.traj&&t.traj.length)?'stereo':t.mode)||r1(s.part?s.vol:s.gain)!==r1(t.gain==null?1:t.gain)||r1(s.start)!==r1(t.start)) return 'modifié';
+    if(mode==='fixed'&&(r1(s.az)!==r1(t.az)||r1(s.el)!==r1(t.el)||r1(s.width)!==r1(t.width))) return 'modifié';
+    if(mode==='path'&&(r1(s.width)!==r1(t.width)||JSON.stringify([].concat(s.path).map(k=>[].concat(k).map(r1)))!==JSON.stringify(t.traj.map(k=>k.map(r1))))) return 'modifié';
+    return ''; }
+  function pending(){   /* { neuf, change } : sons ajoutés pas encore dans le fichier ; toute autre différence */
+    const sc=info&&info.scene; if(!sc||!guide||guide.shared||![].concat(info.outputs||[]).length) return { rien:true };
+    let neuf=0, change=info.audioNewer?1:0; active().forEach(t=>{ const e=stateOf(t); if(e==='nouveau'&&isAdd(t)) neuf++; else if(e) change++; });
+    scTracks().forEach((s,i)=>{ if(!active().some(t=>scIdx(t).includes(i))) change++; });
+    if(+sc.order!==+S.order||sc.mode!==S.mode||+sc.height!==+S.height||r1(sc.front)!==r1(S.front)||(S.mode==='front'&&r1(sc.spread)!==r1(S.spread))||(sc.format&&sc.format!==S.format)) change++;
+    return { neuf, change }; }
 
   /* ---------- onglet ---------- */
+  const T=(t,w)=>'<div class="ambiTxt'+(w?' warn':'')+'">'+t+'</div>';
+  const open_={};   /* volets ouverts */
+  const fold=(id,titre,corps)=>'<details class="am-t" data-d="'+id+'"'+(open_[id]?' open':'')+'><summary>'+titre+'</summary>'+corps+'</details>';
+  const parse=x=>{ const a=String(x).trim().replace(',','.').split(':').map(Number); return a.some(isNaN)?NaN:a.reduce((s,v)=>s*60+v,0); };
+  const stemSets=()=>[...new Set([].concat(info.sources||[]).filter(s=>s.group==='stems').map(s=>s.set))].sort();
+  function baseHtml(){
+    const src=[].concat(info.sources||[]), np=src.filter(s=>s.group==='pistes').length, c=info.pistes, sets=stemSets();
+    const o=(v,t,tip)=>'<div class="am-r"><label title="'+tip+'"><input type="radio" name="amBase" data-base="'+esc(v)+'"'+(S.base===v?' checked':'')+'> '+t+'</label></div>';
+    let h=T('Un seul son de départ à la fois : l’un remplace l’autre, sinon la musique compterait double. Séparer ne change rien à l’écoute <b>tant que tu ne déplaces rien</b> : choisis des pistes ou des stems seulement pour en placer un ailleurs.');
+    h+=o('mix','Mix entier <span class="am-m">(conseillé)</span>','Toute la musique, répartie dans le dôme');
+    if(np) h+=o('pistes','Mes pistes séparées ('+np+')','Les pistes que tu as données à l’analyse (B)');
+    sets.forEach(s=>{ h+=o('stems:'+s,'Stems : '+src.filter(x=>x.set===s).map(x=>esc(x.label)).join(', '),'Stems séparés de « '+esc(s)+' »'); });
+    if(np&&c) h+=c.ok?T('Tes pistes additionnées redonnent bien le mix. L’outil s’en sert déjà pour le « Mix entier » : meilleure qualité que l’audio de lecture.'):T('Tes pistes additionnées ne redonnent pas exactement le mix (écart '+c.ecart+' %) : avec elles, l’ambisonie ne sonnera pas comme ce que tu écoutes.',true);
+    if(!sets.length) h+='<div class="am-r"><button class="chip" data-a="separer" title="Batterie, basse, voix et reste, à placer ensuite un par un">Séparer la musique en stems…</button>'+warn('analysis','Nécessite les outils d’analyse (Python, demucs) et ffmpeg')+'</div>';
+    return fold('base','Son de départ : '+(S.base==='mix'?'mix entier':S.base==='pistes'?'mes pistes séparées':'stems'),h);
+  }
+  function setHtml(){
+    let h='<div class="am-r"><label title="Comment un son qui n’est pas placé est étalé">Répartition <select data-g="mode"><option value="around"'+(S.mode!=='front'?' selected':'')+'>tout autour (sans avant ni arrière)</option><option value="front"'+(S.mode==='front'?' selected':'')+'>face au nord (Benoît Maillet)</option></select></label>';
+    if(S.mode==='front') h+='<label title="Arc couvert autour du nord. 270° = réglage de Benoît Maillet. Au-delà, un son au milieu de la stéréo ne s’entend presque plus au sud.">ouverture° '+num('spread',Math.round(S.spread*180),15,0,360,'data-g="spread"')+'</label>';
+    h+='<label title="Hauteur atteinte par les sons répartis : 90° = jusqu’au sommet du dôme. 60° par défaut ; à comparer à l’écoute avec 90°.">hauteur <select data-g="height">'+[30,60,90].map(v=>'<option value="'+v+'"'+(+S.height===v?' selected':'')+'>'+v+'°</option>').join('')+'</select></label></div>'
+      +'<div class="am-r"><label title="Finesse des directions : (ordre + 1)² canaux. Ordre 2 conseillé ; ses 4 premiers canaux forment l’ordre 1.">ordre <select data-g="order">'+[1,2,3].map(o=>'<option value="'+o+'"'+(+S.order===o?' selected':'')+'>'+o+' ('+((o+1)*(o+1))+' canaux)</option>').join('')+'</select></label>'
+      +'<label title="Fait tourner tout le champ sonore (degrés, + = vers l’ouest). 0 = nord en haut de l’écran.">rotation° '+num('front',S.front,5,-180,180,'data-g="front"')+'</label>'
+      +'<label>format <select data-g="format"><option value="wv"'+(S.format==='wv'?' selected':'')+'>WavPack sans perte (.wv)</option><option value="wav"'+(S.format==='wav'?' selected':'')+'>WAV 24 bits</option></select></label></div>';
+    [].concat(info.outputs||[]).forEach(o=>{ h+='<div class="am-m">'+esc(o.name)+' · '+(o.mb>999?(o.mb/1024).toFixed(1)+' Go':o.mb+' Mo')+' · '+esc(o.date)+'</div>'; });
+    return fold('set','Réglages du fichier',h+credit);
+  }
+  function rowHtml(x){
+    const t=x.t||{}, sh=guide.shared, add=!sh&&isAdd(t), mix=x.mix, st=sh?'':stateOf(t), s=sh?{}:srcOf(t), wait=!sh&&!x.v&&!s.missing;
+    let h='<div class="am-t'+(x.key===selKey?' am-selrow':'')+'" style="padding:6px 8px"><div class="am-r" style="margin:0"><label style="min-width:0;flex:1;display:flex;gap:8px;align-items:center" title="Coché = entendu et montré ici (n’enlève rien du fichier)"><input type="checkbox" data-a="act" data-key="'+esc(x.key)+'" '+(muted.has(x.key)?'':'checked')+'> <span class="am-n" title="'+esc(x.file)+'">'+esc(x.label)+'</span></label>'
+      +(s.missing?'<span style="color:#ff6b6b">introuvable</span>':wait?'<span class="am-m">préparation…</span>':st&&!pend.rien?'<span class="am-tag" title="Pas encore dans le fichier ambisonique : bouton du bas">'+st+'</span>':'')+'</div>'
+      +'<div class="am-r" style="margin:4px 0 0"><span class="am-m">'+(t.mode==='fixed'?'placé · '+Math.round(t.az)+'° / '+Math.round(t.el)+'°':t.mode==='path'?'placé · animé':'réparti dans tout le dôme')+'</span>';
+    if(!sh){
+      if(add) h+='<label class="am-m" title="Moment du mix où ce son commence (min:s)">commence à <input class="am-time" data-start="'+esc(x.key)+'" value="'+fmtT(+t.start||0)+'"></label><button class="chip" data-a="ici" data-key="'+esc(x.key)+'" title="Commence à l’instant de la tête de lecture">ici</button>';
+      if(t.mode!=='path') h+='<button class="chip" data-a="place" data-key="'+esc(x.key)+'" title="'+(t.mode==='fixed'?'Revenir à la répartition dans tout le dôme':'Une croix apparaît au centre de la vue 2D : glisse-la où tu veux')+'">'+(t.mode==='fixed'?'répartir':'placer')+'</button>';
+      if(placed(t)) h+='<button class="chip" data-a="dup" data-key="'+esc(x.key)+'" title="Le même son à un autre endroit : une seconde croix apparaît, à glisser où tu veux">dupliquer</button>';
+      if(add||t.dup) h+='<button class="chip" data-a="del" data-key="'+esc(x.key)+'" title="Retirer ce son">✕</button>';
+    }
+    return h+'</div>'+(mix&&placed(t)?T('Tout le mix se déplace d’un bloc. Les animations n’en tiennent pas compte : un seul point ne dit pas d’où vient chaque son.'):'')+'</div>';
+  }
+  let pend={ rien:true };
   function tabHtml(){
-    let h='';
-    h+='<div class="am-r" style="justify-content:center"><button class="chip am-go" data-a="conv" title="Choisir les sons, les placer et convertir">Créer Ambisonie…'+warn('ffmpeg','La conversion nécessite ffmpeg')+'</button>'+'</div><div class="am-job"></div>';
+    let h='<div class="am-job"></div>';
     if(loadErr) return h+'<div style="color:#ff6b6b">'+esc(loadErr)+'</div>';
     if(!info||!S) return h+'<div class="am-m">chargement…</div>';
-    if(!guide) return h+'<div class="am-m">Pas encore d’ambisonie pour ce mix : clique sur « Créer Ambisonie… ».</div>';
-    const list=trackList(), ready=listenReady();
-    h+='<div class="am-t"><div class="am-h">Audios de l’ambisonie</div>';
-    if(guide.shared) h+='<div class="am-m">Carte publiée par '+esc(guide.shared.from)+' avec les phases (sans écoute son par son). Créer un « Guide visuel » la remplace par la tienne.</div>';
-    list.forEach(x=>{
-      if(x.removed) return;
-      const t=x.t||{}, where=t.mode==='fixed'?'placement manuel · '+Math.round(t.az)+'° / '+Math.round(t.el)+'°':t.mode==='path'?'placement manuel · animé':'répartition auto';
-      h+='<div class="am-r'+(x.key===selKey?' am-selrow':'')+'"><label style="min-width:0;flex:1 1 100%;display:flex;gap:8px;align-items:center"><input type="checkbox" data-a="act" data-key="'+esc(x.key)+'" '+(muted.has(x.key)?'':'checked')+'> <span class="am-n" title="'+esc(x.file)+'">'+esc(x.label)+'</span></label><span class="am-m">'+where+'</span>'
-        +(!guide.shared&&S.tracks.includes(x.t)&&t.mode!=='path'?'<button class="chip" data-a="place" data-key="'+esc(x.key)+'" title="'+(t.mode==='fixed'?'Revenir à la répartition auto':'Placer ce son : une croix apparaît au centre de la vue 2D, à glisser où tu veux')+'">'+(t.mode==='fixed'?'auto':'placer')+'</button>':'')
-        +(!guide.shared&&S.tracks.includes(x.t)&&(t.mode==='fixed'||t.mode==='path')?'<button class="chip" data-a="dup" data-key="'+esc(x.key)+'" title="Le même son à un autre endroit : une seconde croix apparaît, à glisser où tu veux">dupliquer</button>':'')
-        +(!guide.shared?'<button class="chip" data-a="del" data-key="'+esc(x.key)+'" title="Supprimer cette piste">✕</button>':'')+'</div>';
-    });
+    if(!info.encoder) h+='<div style="color:#ff6b6b">Encodeur absent : lance Ambisonie\\ambisonic\\build-cli.ps1 une fois.</div>';
+    if(info.audioChanged) h+=T('L’audio du mix a changé depuis l’analyse : relance l’analyse (« Select Audio Files »), sinon les animations et l’ambisonie ne tomberont plus juste.',true);
+    pend=pending(); const busy=info.job&&info.job.running&&info.job.type!=='prep', go=(txt,on,tip)=>'<button class="chip" data-a="encode"'+(on&&!busy?'':' disabled')+' title="'+tip+'">'+txt+(on?warn('ffmpeg','La création nécessite ffmpeg'):'')+'</button>';
+    if(!guide||(pend.rien&&!guide.shared)){
+      h+=T('Ce mix n’a pas encore d’ambisonie. Elle se crée toute seule à la fin de l’analyse (« Select Audio Files »). Si l’analyse est déjà faite, crée-la ici : le mix entier est réparti dans le dôme, puis tu pourras y ajouter des sons.');
+      return h+baseHtml()+setHtml()+'<div class="am-final">'+go('Créer l’ambisonie du mix',true,'Écrit le fichier ambisonique du mix')+'</div>';
+    }
+    const list=trackList().filter((x,i,L)=>L.findIndex(y=>y.key===x.key)===i);
+    if(guide.shared) h+=T('Carte publiée par '+esc(guide.shared.from)+' avec les phases, sans écoute son par son. « Créer l’ambisonie du mix » la remplace par la tienne.');
+    else h+=T('Le mix entier est déjà dans le dôme. Ici, tu <b>ajoutes</b> d’autres sons (bruitages, voix, instruments), tu leur donnes une place ou un trajet, puis « Ajouter à l’ambisonie ».');
+    h+=list.map(rowHtml).join('');
+    if(guide.shared) return h+'<div class="am-final">'+go('Créer l’ambisonie du mix',true,'Écrit ton propre fichier ambisonique')+'</div>';
+    h+='<div class="am-r" style="justify-content:center"><button class="chip" data-a="add" title="WAV, FLAC ou MP3, en bonne qualité ; les fichiers restent à leur place sur ton ordinateur">+ Ajouter un son</button></div>';
+    if(!list.some(x=>isAdd(x.t))) h+=T('N’ajoute pas un son déjà présent dans le mix : il s’entendrait deux fois. Pour déplacer un instrument du mix, ouvre « Son de départ ».');
     h+=selHtml();
-    if(ready) h+='<div class="am-r" style="margin-top:4px"><label title="Rendu au casque des sons placés là où sont leurs croix (binaural du navigateur, approché) ; les sons en répartition auto restent en stéréo. Se coupe en quittant l’onglet."><input type="checkbox" data-a="retour" '+(retour?'checked':'')+'> Retour live stéréo (casque)</label></div>';
-    if(!ready) h+='<div class="am-m">'+(guide.shared?'Tu entends l’audio du mix.':'Copies d’écoute absentes : relance « Créer Ambisonie… » avec « Guide visuel » coché pour entendre les sons un par un. En attendant, tu entends l’audio du mix.')+'</div>';
-    h+='</div>';
-    h+='<div class="am-t am-m">Affichage (bandes, détail, attaques) et « Écouter la zone » : dans la barre des vues, à côté de « Visualiser ambisonie ». Horizon = oreilles à 1 m du sol. La stéréo ne contient pas d’information de hauteur : un son en « répartition auto » occupe toutes les hauteurs jusqu’au réglage « Répartition hauteur » ; seul un son placé a une hauteur précise.</div>';
-    if(!guide.shared) h+='<div class="am-final"><button class="chip" data-a="final" title="Écrit l’ambisonie finale avec les réglages et placements actuels, à l’endroit que tu choisis">Écrire l’ambisonie finale…</button></div>';
-    return h;
+    if(list.some(x=>placed(x.t))) h+='<div class="am-r"><label title="Rendu au casque des sons placés là où sont leurs croix (binaural du navigateur, approché) ; les sons répartis restent en stéréo. Se coupe en quittant l’onglet."><input type="checkbox" data-a="retour" '+(retour?'checked':'')+'> Écouter les places au casque</label></div>';
+    const suit=window.sonMap&&S.follow!==false?sonMap():[], aj=suit.filter(x=>x.src.startsWith('aj:')).length;
+    h+=fold('ev','Animations et sons','<div class="am-r"><label><input type="checkbox" data-g="follow" '+(S.follow!==false?'checked':'')+'> Les events suivent les sons</label></div>'
+      +T('Chaque event va du côté du son qu’il accompagne, tout seul, sans IA : '+(suit.length?suit.length+' le font dans ce mix'+(aj?', dont '+aj+' avec un son ajouté':'')+'. ':'')+'Seule sa <b>place</b> change, jamais son moment, sa couleur ni son effet. Un son au milieu ne déplace rien. Les animations de base ne bougent que si elles ont été créées pour suivre un son.')
+      +(S.fixes.length?'<div class="am-r"><span class="am-m">'+S.fixes.length+' event'+(S.fixes.length>1?'s gardés':' gardé')+' à sa place</span><button class="chip" data-a="libre">tout laisser suivre</button></div>':''));
+    h+=baseHtml()+setHtml();
+    return h+'<div class="am-final"><button class="chip" data-a="export" title="Copie le fichier ambisonique où tu veux">Exporter…</button>'
+      +(pend.neuf?go('Ajouter à l’ambisonie ('+pend.neuf+')',true,'Refait le fichier : le son de départ d’origine + tes sons. Tu pourras toujours les déplacer ou les retirer.'):pend.change?go('Mettre à jour l’ambisonie',true,'Refait le fichier avec les réglages et les places actuels'):go('Ambisonie à jour ✓',false,'Tout ce que tu vois est dans le fichier'))+'</div>';
   }
   function render(){
     if(win){ const sc=win.scrollTop; win.innerHTML=tabHtml(); win.scrollTop=sc; }
-    renderConv(); renderJob(); if(window.toolApply) toolApply();
+    renderJob(); if(window.toolApply) toolApply();
   }
-  function renderJob(){ document.querySelectorAll('#ambiWin .am-job, #ambiConv .am-job').forEach(jobInto); }
+  function renderJob(){ document.querySelectorAll('#ambiWin .am-job').forEach(jobInto); }
   function jobInto(box){
     const j=info&&info.job;
     if(!j||!j.type||(!j.running&&/annulé/.test(j.log||''))){ box.innerHTML=''; return; }
-    const what='Création';
+    const what=j.type==='prep'?'Préparation':j.type==='export'?'Copie':'Création';
     if(j.running) box.innerHTML='<div class="am-r"><span>'+what+' : '+esc(j.label||'démarrage')+' · '+Math.round(j.progress*100)+' %</span><button class="chip" data-a="cancel" style="margin-left:auto">Annuler</button></div><div class="am-bar"><i style="width:'+(j.progress*100)+'%"></i></div>';
     else if(j.ok) box.innerHTML='';   /* la réussite (et le volume baissé) s'annonce dans la fenêtre de fin */
     else box.innerHTML='<div style="color:#ff6b6b">'+what+' : échec.</div><pre>'+esc(j.log)+'</pre>';
   }
 
   async function launch(act,body){
-    const type='encode';
+    while(info.job&&info.job.running&&info.job.type==='prep') await new Promise(r=>setTimeout(r,400));   /* la préparation d'un son est courte : on l'attend */
+    const type=act==='export'?'export':'encode'; if(type==='encode'){ clearTimeout(saveTimer); saveTimer=0; avant=window.sonMap?new Map(sonMap().map(x=>[x.key,x])):null; body=JSON.stringify(body); }
     const r=await api(act,body).catch(e=>'KO '+e.message);
     if(r==='ANNULE') return;
-    if(!r.startsWith('OK')){ info.job={ type, running:false, ok:false, log:r.replace(/^KO\s*/,'') }; renderJob(); return; }
-    info.job={ type, running:true, progress:0, label:'démarrage' }; if(conv){ conv.remove(); conv=null; } renderJob(); barUI(info.job); poll();
+    if(!r.startsWith('OK')){ info.job={ type, running:false, ok:false, log:r.replace(/^KO\s*/,'') }; render(); return; }
+    info.job={ type, running:true, progress:0, label:'démarrage' }; render(); barUI(info.job); poll();
   }
-  /* appelé par « Select Audio files » (case « Créer l'ambisonie une fois l'analyse terminée ») : relit les sources puis lance la conversion avec les réglages enregistrés */
-  window.AMBI_AUTO=async function(){ try{ await refresh(); if(!S||(info.job&&info.job.running)) return false; await launch('start',JSON.stringify(S)); return true; }catch(e){ return false; } };
-  function addFiles(r){
-    if(!r||/^KO/.test(r)) return;
-    let added=0;
-    r.split('|').forEach(p=>{ S.removed=[].concat(S.removed||[]).filter(x=>!isIn([x],p)); if(S.tracks.some(t=>t.path===p)) return; info.sources=[].concat(info.sources||[],{ path:p, label:base(p), group:'ajoutés', mb:'?' }); S.tracks.push(newTrack(p,true)); added++; });
-    const mix=[].concat(info.sources||[]).filter(s=>s.group==='mix').map(s=>s.path);
-    S.tracks.forEach(t=>{ if(added&&t.on&&mix.includes(t.path)){ t.on=false; note='L’audio du mix a été décoché pour ne pas compter le son deux fois : recoche-le si tes fichiers viennent en plus.'; } });
-    render(); save();
+  window.AMBI_WATCH=()=>{ if(!polling){ S=null; refresh(); } };   /* fin d'analyse (« Select Audio files ») : l'ambisonie du mix se crée côté serveur, la page suit son avancement */
+  async function addFiles(r){
+    if(!r||/^KO/.test(r)) return; const old=new Set(S.tracks.map(t=>t.path)), base0=new Set([].concat(info.sources||[]).filter(s=>s.group!=='ajoutés').map(s=>norm(s.path).split('/').pop())), dbl=[];
+    r.split('|').forEach(p=>{ if(!p||old.has(p)) return; if(base0.has(norm(p).split('/').pop())&&!confirm('« '+base(p)+' » fait déjà partie de ce mix : il s’entendrait deux fois.\n\nL’ajouter quand même ?')) return;
+      S.tracks.push(Object.assign(newTrack(p,true),{ add:true, start:0 })); dbl.push(p); });
+    if(!dbl.length) return; await saveNow(); await refresh(); const x=trackList().find(x=>x.t.path===dbl[0]); if(x){ selKey=x.key; render(); }
   }
   function onClick(e){
-    const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a, row=el.closest('[data-i]');
-    if(a==='conv'){ openConv(); return; }
-    if(a==='closeconv'){ conv.remove(); conv=null; return; }
+    const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a;
     if(a==='act'){ const k=el.dataset.key; if(el.checked) muted.delete(k); else muted.add(k); saveMuted(); shown.fill(0); return; }
     if(a==='place'){ const x=trackList().find(x=>x.key===el.dataset.key); if(x){ remember(x.t); x.t.mode=x.t.mode==='fixed'?'stereo':'fixed'; if(x.t.mode==='fixed') selKey=x.key; shown.fill(0); save(); render(); } return; }
     if(a==='retour'){ retour=el.checked; audioSync(); return; }
     if(a==='clear'){ const t=selKey&&trackOf(selKey); if(t) clearKeys(t); return; }
     if(a==='dup'){ const x=trackList().find(x=>x.key===el.dataset.key); if(x) duplicate(x); return; }
-    if(a==='del'){ const x=trackList().find(x=>x.key===el.dataset.key); if(!x) return; if(x.t&&x.t.dup){ S.tracks=S.tracks.filter(t=>t!==x.t); shown.fill(0); save(); render(); } else askDelete(x); return; }
+    if(a==='del'){ const x=trackList().find(x=>x.key===el.dataset.key); if(x&&(x.t.dup||confirm('Retirer « '+x.label+' » de l’ambisonie ?\n\nLe fichier son n’est pas effacé de ton ordinateur.'))){ S.tracks=S.tracks.filter(t=>t!==x.t&&(x.t.dup||t.path!==x.t.path)); info.sources=[].concat(info.sources||[]).filter(s=>x.t.dup||s.path!==x.t.path); if(selKey===x.key) selKey=''; shown.fill(0); save(); render(); } return; }
+    if(a==='ici'){ const t=trackOf(el.dataset.key); if(t){ setStart(t,player.currentTime); } return; }
     if(a==='add'){ api('pick').then(addFiles); return; }
-    if(a==='remove'){ const t=S.tracks[+row.dataset.i]; if(t.dup) S.tracks.splice(+row.dataset.i,1); else { S.tracks=S.tracks.filter(q=>q.path!==t.path); info.sources=[].concat(info.sources||[]).filter(s=>s.path!==t.path); } render(); save(); return; }
-    if(a==='encode'&&confirmOverwrite()) launch('start',JSON.stringify(S));
-    if(a==='final') launch('final',JSON.stringify(S));
+    if(a==='libre'){ S.fixes=[]; save(); render(); return; }
+    if(a==='separer'){ if(confirm('Séparer la musique en batterie, basse, voix et reste ?\n\nC’est long (à peu près la durée du mix sans carte graphique récente) et lourd (plusieurs centaines de Mo). Utile seulement si tu veux placer un de ces instruments ailleurs.\n\nL’ambisonie sera refaite avec ces stems à la place du mix entier : à l’écoute, rien ne change tant que tu n’en déplaces pas un.')) launch('start',Object.assign({},S,{ base:'stems', tracks:S.tracks.map(t=>Object.assign({},t,{ on:isMix(t)||isAdd(t) })) })); return; }
+    if(a==='encode'){ launch('start',S); return; }
+    if(a==='export'){ launch('export',''); return; }
     if(a==='cancel') api('cancel');
   }
-  function confirmOverwrite(){
-    const lost=[], name=slug+'-ambix-o'+S.order+'.'+S.format;
-    if(S.outAudio!==false&&[].concat(info.outputs||[]).some(o=>o.name.toLowerCase()===name.toLowerCase())) lost.push('• le fichier ambisonique '+name);
-    if(S.outGuide!==false&&info.guide&&info.guide!=='0') lost.push('• le guide visuel et les copies d’écoute actuels');
-    return !lost.length||confirm('Des fichiers existent déjà et seront remplacés :\n'+lost.join('\n')+'\n\nContinuer ?');
-  }
+  function setStart(t,v){ const d=v-(+t.start||0); if(!isFinite(v)||v<0||!d) { render(); return; } remember(t); t.start=Math.round(v*20)/20; if(t.traj) t.traj.forEach(k=>{ k[0]=Math.max(0,Math.round((k[0]+d)*20)/20); }); S.tracks.forEach(c=>{ if(c!==t&&c.path===t.path) c.start=t.start; }); save(); render(); }   /* le trajet suit le son */
   function duplicate(x){
     const n=1+Math.max(0,...S.tracks.filter(t=>t.path===x.t.path).map(t=>t.dup||0)), p=posAt(x.t,player.currentTime)||[0,90];
     const copy=Object.assign({},x.t,{ dup:n, on:true, mode:'fixed', az:(((p[0]+60)%360)+540)%360-180, el:p[1]>75?45:p[1] }); delete copy.traj;
-    S.tracks.splice(S.tracks.indexOf(x.t)+1,0,copy); selKey=norm(x.file)+'#'+n; shown.fill(0); save(); render();
-  }
-  function askDelete(x){
-    const src=[].concat(info.sources||[]).find(q=>isIn([q.path],x.file)), isMix=src&&src.group==='mix';
-    const m=document.createElement('div'); m.style.cssText='position:fixed;inset:0;background:#000a;z-index:10001;display:flex;align-items:flex-start;justify-content:center;padding-top:18vh';
-    m.innerHTML='<div style="width:min(480px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 22px;font-size:13px;color:var(--fg);line-height:1.6">'
-      +'<div style="font-weight:700;font-size:14px;margin-bottom:8px">Supprimer « '+esc(x.label)+' »</div>'
-      +'<div>Voulez-vous supprimer le fichier audio du disque ou juste dans Animadôme ?</div>'
-      +'<div style="color:var(--mut);font-size:12px;margin-top:6px">Du disque : il part dans la corbeille de Windows.'+(isMix?' Impossible ici : c’est l’audio du mix.':'')+' Le fichier ambisonique déjà écrit contient encore ce son : recrée-le pour l’enlever.</div>'
-      +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap"><button class="chip" data-r="no">Annuler</button><button class="chip" data-r="here">Juste dans Animadôme</button>'+(src&&!isMix&&!src.missing?'<button class="chip am-go" data-r="disk">Du disque</button>':'')+'</div></div>';
-    document.body.appendChild(m);
-    m.addEventListener('click',async e=>{
-      const b=e.target.closest('[data-r]'); if(!b&&e.target!==m) return; const r=b?b.dataset.r:'no'; m.remove(); if(r==='no') return;
-      const path=src?src.path:x.file;
-      if(r==='disk'){ const a=await api('delete',JSON.stringify({ path })).catch(er=>'KO '+er.message); if(a!=='OK'){ alert('Suppression impossible : '+a.replace(/^KO\s*/,'')); return; } }
-      S.removed=[].concat(S.removed||[],path); S.tracks=S.tracks.filter(t=>!isIn([path],t.path)); info.sources=[].concat(info.sources||[]).filter(q=>q.path!==path);
-      shown.fill(0); save(); render();
-    });
+    S.tracks.splice(S.tracks.indexOf(x.t)+1,0,copy); selKey=(x.mix?'mix':norm(x.file))+'#'+n; shown.fill(0); save(); render();
   }
   function onChange(e){
-    const el=e.target, g=el.dataset.g, k=el.dataset.k, v=el.dataset.v, row=el.closest('[data-i]');
+    const el=e.target, g=el.dataset.g, v=el.dataset.v;
     if(el.dataset.s){ const j=+el.dataset.s, lvl=+el.dataset.lvl, val=j===4?(el.checked?lvl:lvl-1):j===5?el.value/100:+el.value; setSel(j,val,e.type==='change'); if(j===3){ const w=el.parentElement.querySelector('[data-sel=w]'); if(w) w.textContent=val+'°'; } if(j===5){ const w=el.parentElement.querySelector('[data-sel=v]'); if(w) w.textContent=el.value+' %'; } if(e.type==='change') render(); return; }
     if(v){ if(v==='band') view.bands[+el.dataset.b]=el.checked; else view[v]=(v==='contrast'||v==='mean')?el.checked:+el.value; shown.fill(0); saveView(); return; }
-    if(g){ S[g]=el.type==='checkbox'?el.checked:(g==='format'||g==='mode')?el.value:g==='spread'?+el.value/180:+el.value; save(); if(g==='mode'||g==='outStems') render(); return; }
-    if(k&&row){ const t=S.tracks[+row.dataset.i]; t[k]=k==='on'?el.checked:k==='mode'?el.value:+el.value; if(k==='mode'&&t.mode==='fixed'&&t.traj&&t.traj.length) t.mode='path';   /* ses clefs sont gardées */ save(); if(k==='on'||k==='mode'){ note=''; render(); } }
+    if(el.dataset.start){ const t=trackOf(el.dataset.start); if(t&&e.type==='change') setStart(t,parse(el.value)); return; }
+    if(el.dataset.base){ S.base=el.dataset.base; selKey=''; merge(); shown.fill(0); save(); render(); if(S.base==='pistes'&&!info.pistes) api('compare').then(r=>{ info.pistes=JSON.parse(r); render(); }).catch(()=>{}); prep(); return; }
+    if(g){ S[g]=el.type==='checkbox'?el.checked:(g==='format'||g==='mode')?el.value:g==='spread'?+el.value/180:+el.value; save(); if(e.type==='change') render(); return; }
   }
   function wire(box){
     box.addEventListener('click',onClick); box.addEventListener('change',onChange);
     box.addEventListener('input',e=>{ if(e.target.type==='number'||e.target.type==='range') onChange(e); });
-    box.addEventListener('keydown',e=>e.stopPropagation());
-  }
-  function openConv(){
-    if(conv) return;
-    conv=document.createElement('div'); conv.id='ambiConv'; conv.innerHTML='<div class="am-box"></div>'; document.body.appendChild(conv); wire(conv);
-    conv.addEventListener('pointerdown',ev=>{ if(ev.target===conv){ conv.remove(); conv=null; } });
-    render(); refresh();
+    box.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Enter'&&e.target.dataset.start) e.target.blur(); }); box.addEventListener('toggle',e=>{ if(e.target.dataset.d) open_[e.target.dataset.d]=e.target.open; },true);
   }
 
   /* ---------- onglet du panneau de droite ---------- */
@@ -315,9 +301,9 @@
     render(); refresh();
   }
   if(tabs){
-    tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Écouter et voir le son dans le dôme, son par son ; créer le fichier ambisonique';
+    tab=document.createElement('button'); tab.className='tab'; tab.id='tabAmbi'; tab.textContent='AMBISONIE'; tab.title='Le son dans le dôme : l’écouter, le voir, y ajouter des sons et les placer';
     tab.onclick=()=>{ tab.blur(); open(); }; tabs.appendChild(tab);
-    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win); { const it=document.createElement('div'); it.id='ambiIntro'; it.className='tab-intro'; it.textContent='Coche un son pour l’entendre et voir son placement.'; side.insertBefore(it,win); } wire(win);
+    win=document.createElement('div'); win.id='ambiWin'; side.appendChild(win); { const it=document.createElement('div'); it.id='ambiIntro'; it.className='tab-intro'; it.textContent='Le son dans le dôme : ajoute des sons et donne-leur une place.'; side.insertBefore(it,win); } wire(win);
     for(const id of ['tabDesc','tabEvent']){ const t=document.getElementById(id); if(t) t.addEventListener('click',shut); }
     new MutationObserver(()=>{ if(side.classList.contains('eventmode')||side.classList.contains('geomode')) shut(); }).observe(side,{ attributes:true, attributeFilter:['class'] });
   }
@@ -348,7 +334,7 @@
       +'<label id="ambiZoneLab" title="N’entendre et ne voir que le son qui vient de la zone sélectionnée dans GéoLists (barres sélectionnées). Grisé tant qu’aucune zone n’est sélectionnée."><input type="checkbox" id="ambiZone" hidden><span class="am-sw"></span> écouter la zone</label>';
     bar.appendChild(ctl); { const zl=document.getElementById('ambiZoneLab'); zl.style.cssText='background:#000a;border-radius:8px;padding:3px 8px;font-size:11px;color:var(--mut)'; row1.appendChild(zl); } ctl.addEventListener('change',onChange); ctl.addEventListener('input',e=>{ if(e.target.type==='range') onChange(e); });
     zoneBtn=document.getElementById('ambiZone');
-    document.getElementById('ambiZoneLab').addEventListener('click',e=>{ e.preventDefault(); if(!zoneOn&&!barSel.size) return; if(!zoneOn&&!listenReady()){ alert('Il faut d’abord convertir avec des copies d’écoute (onglet Ambisonie, « Créer Ambisonie… »).'); return; } setZone(!zoneOn); });
+    document.getElementById('ambiZoneLab').addEventListener('click',e=>{ e.preventDefault(); if(!zoneOn&&!barSel.size) return; if(!zoneOn&&!listenReady()){ alert('Il faut d’abord créer l’ambisonie du mix (onglet AMBISONIE).'); return; } setZone(!zoneOn); });
     setInterval(()=>{ const lab=document.getElementById('ambiZoneLab'); lab.classList.toggle('off',!barSel.size); if(zoneOn&&!barSel.size) setZone(false); },400);
   }
   function setGuide(on){ guideOn=on; if(visBtn) visBtn.classList.toggle('on',on); syncCtl(); }   /* sans changer le choix mémorisé */
@@ -371,26 +357,20 @@
   let peak=3e-5;
 
   /* sons du guide (même ordre que la scène convertie) ; chacun suit son réglage actuel quand il existe */
-  function trackList(){
-    if(!guide) return [];
-    if(guide.shared) return guide.tracks.map((g,i)=>{ const t=Object.assign({ on:true, mode:'stereo', gain:1 }, guide.shared.tracks[i]); return { v:g.v, t, key:'shared'+i, file:t.name||'', label:base(t.name||('son '+(i+1))) }; });
-    const sc=[].concat((info&&info.scene&&info.scene.tracks)||[]);
-    const used=new Set(), same=(t,f)=>f&&(f===norm(t.path)||f.endsWith('/'+norm(t.path)));
-    const out=guide.tracks.map((g,i)=>{
-      const file=sc[i]?String(sc[i].file):(g.file||''), f=norm(file), copy=(sc[i]&&sc[i].copy)||0;
-      let t=S&&S.tracks.find(t=>(t.dup||0)===copy&&same(t,f));
-      if(t) used.add(t);
-      const gone=!!S&&copy>0&&!t;
-      if(!t&&sc[i]){ const s=sc[i]; t={ on:true, gain:s.gain||1, mode:s.path?'path':(s.az!=null?'fixed':'stereo'), az:s.az, el:s.el, width:s.width||0, traj:s.path }; }
-      const parent=file.split(/[\\/]/).slice(-2,-1)[0]||'';
-      const name=(/^(stems|MUSIC|ECHO|BRUIT)/i.test(parent)&&!/^(tracks|audio|pistes)$/i.test(parent)?parent+' / ':'')+base(file||g.file||('son '+(i+1)));
-      return { v:g.v, t, key:(f||('son'+i))+(copy?'#'+copy:''), file, name, removed:gone||(!guide.shared&&isIn(S&&S.removed,file)), label:name+(copy?' (copie '+copy+')':'') };
+  function trackList(){   /* une entrée par source de niveaux ; plusieurs entrées de même clé = les morceaux d'un même son (le mix additionné depuis ses pistes) */
+    if(TL) return TL;
+    if(guide&&guide.shared) return TL=guide.tracks.map((g,i)=>{ const t=Object.assign({ on:true, mode:'stereo', gain:1 }, guide.shared.tracks[i]), mix=t.part==='mix'; return { v:g.v, rate:guide.rate, off:0, t, mix, key:mix?'mix':'shared'+i, file:t.name||'', label:mix?'Mix entier':base(t.name||('son '+(i+1))) }; });
+    if(!S||!guide) return [];
+    const out=[], sc=scTracks();
+    active().forEach(t=>{
+      const mix=isMix(t), s=srcOf(t), key=(mix?'mix':norm(t.path))+(t.dup?'#'+t.dup:''), x={ t, mix, key, file:t.path, label:(mix?'Mix entier':s.label)+(t.dup?' (copie '+t.dup+')':'') };
+      let ix=scIdx(t,true); if(!ix.length&&t.dup) ix=scIdx(Object.assign({},t,{ dup:0 }),true);
+      if(!ix.length&&mix) ix=sc.map((q,i)=>i).filter(i=>!sc[i].add&&/\/tracks\//.test(norm(sc[i].file)));   /* fichier fait avec les pistes : ensemble, elles sont le mix */
+      ix=ix.filter(i=>guide.tracks[i]);
+      if(ix.length) ix.forEach(i=>out.push(Object.assign({},x,{ v:guide.tracks[i].v, rate:guide.rate, off:(+t.start||0)-(+sc[i].start||0) })));
+      else { const p=prepG[t.path]||{}; out.push(Object.assign({},x,{ v:p.v||null, rate:p.rate||20, off:+t.start||0 })); }
     });
-    if(S&&!guide.shared) S.tracks.forEach(t=>{   /* copie pas encore dans le fichier écrit : mêmes niveaux que l'original */
-      if(!t.dup||!t.on||used.has(t)) return;
-      const o=out.find(x=>same(t,norm(x.file))); if(o) out.push(Object.assign({},o,{ t, key:norm(o.file)+'#'+t.dup, removed:false, label:o.name+' (copie '+t.dup+')' }));
-    });
-    return out;
+    return TL=out;
   }
   function rw(rings,k,h){ if(rings<2) return 1; let sum=0; for(let j=0;j<rings;j++) sum+=Math.cos(h*j/(rings-1)*D2R); return Math.cos(h*k/(rings-1)*D2R)/sum; }   /* poids d'une rangée : sa taille, comme l'encodeur */
   function add(az,el,band,e){
@@ -414,9 +394,9 @@
   function unwrap(P){ for(let i=1;i<P.length;i++) P[i][1]=near(P[i-1][1],P[i][1]); }
   function accumulate(time,list){
     now.fill(0); const G=guide.shared||S||DEF;
-    const fr=Math.floor(time*guide.rate), P=25, w=new Float64Array(P);
+    const P=25, w=new Float64Array(P);
     for(const x of list){
-      const t=x.t; if(!t||x.removed||muted.has(x.key)) continue; const o=fr*9; if(o<0||o+8>=x.v.length) continue;
+      const t=x.t; if(!t||!x.v||muted.has(x.key)) continue; const o=Math.floor((time-x.off)*x.rate)*9; if(o<0||o+8>=x.v.length) continue;
       for(let b=0;b<3;b++){
         const lvl=x.v[o+b*3]; if(!lvl||!view.bands[b]) continue;
         const p=posAt(t,time), vol=p?p[4]:(t.gain==null?1:+t.gain);
@@ -482,7 +462,7 @@
         if(tot>1e-6){ g.beginPath(); g.arc(sx/tot,sy/tot,13,0,2*Math.PI); g.strokeStyle='#000'; g.lineWidth=5; g.stroke(); g.strokeStyle='#fff'; g.lineWidth=2.5; g.stroke(); } }
       const G=guide.shared||S||DEF;   /* croix des sons placés (cochés) */
       crossHit=[];
-      for(const x of list){ if(x.removed||muted.has(x.key)) continue; const p=posAt(x.t,player.currentTime); if(!p) continue;
+      const vus=new Set(); for(const x of list){ if(vus.has(x.key)||muted.has(x.key)) continue; vus.add(x.key); const p=posAt(x.t,player.currentTime); if(!p) continue;
         const az0=p[0]+(+G.front), [cx,cy]=topPos(az0,p[1]), sel=x.key===selKey, L=sel?16:12; crossHit.push({ x:cx, y:cy, key:x.key, label:x.label, p });
         if(p[2]>1) for(const s of [1,-1]){ const [ex,ey]=topPos(az0+s*p[2]/2,p[1]); g.beginPath(); g.arc(ex,ey,4,0,2*Math.PI); g.fillStyle=sel?'#ff9f45':'#fff'; g.strokeStyle='#000'; g.lineWidth=2; g.stroke(); g.fill(); }   /* étendue : canaux gauche et droit */
         for(const [off,w] of symPts(p[3])){ if(!off) continue; const [mx,my]=topPos(az0+off,p[1]); g.save(); g.globalAlpha=Math.max(.25,Math.min(1,w*(off===180?2:4))); g.setLineDash([4,3]); g.strokeStyle=sel?'#ff9f45':'#fff'; g.lineWidth=2; g.beginPath(); g.moveTo(mx-L,my); g.lineTo(mx+L,my); g.moveTo(mx,my-L); g.lineTo(mx,my+L); g.stroke(); g.restore(); }   /* symétrie : point opposé par le centre */
@@ -524,7 +504,7 @@
     P3.pos.set(P3.base);
     for(let i=0;i<n;i++){ const v=shown[i], c=cols[i%3], k=v<0.04?0:0.55*v*v; P3.col[3*i]=c[0]*k; P3.col[3*i+1]=c[1]*k; P3.col[3*i+2]=c[2]*k; P3.siz[i]=(3+13*v)*dpr; }
     const crosses=[];   /* sons placés : gros point blanc + nom */
-    for(const x of list){ if(muted.has(x.key)||n>=P3.n) continue; const p=posAt(x.t,player.currentTime); if(!p) continue; const q=shellPoint(p[0]+(+G.front),p[1],0.93);
+    const vus=new Set(); for(const x of list){ if(vus.has(x.key)||muted.has(x.key)||n>=P3.n) continue; vus.add(x.key); const p=posAt(x.t,player.currentTime); if(!p) continue; const q=shellPoint(p[0]+(+G.front),p[1],0.93);
       P3.pos.set(q,3*n); P3.col.set([.9,.9,.9],3*n); P3.siz[n]=16*dpr; crosses.push([q,x.label]); n++;
       for(const [off,w] of symPts(p[3])){ if(!off||n>=P3.n) continue; P3.pos.set(shellPoint(p[0]+off+(+G.front),p[1],0.93),3*n); const k=.9*Math.max(.3,Math.min(1,w*(off===180?2:4))); P3.col.set([k,k,k],3*n); P3.siz[n]=11*dpr; n++; } }
     gl.useProgram(P3.pg); gl.uniformMatrix4fv(gl.getUniformLocation(P3.pg,'M'),false,M);
@@ -543,7 +523,9 @@
 
   /* ---------- écoute son par son (onglet ouvert ou « Écouter la zone ») : chaque copie d'écoute passe par un gain gauche / droite ---------- */
   const players=new Map(); let audioOn=false, mixMuted=false, actx=null, master=null, zoneKey='', zoneDirs=[];
-  function listenReady(){ const L=info&&info.listen; return !!(guide&&!guide.shared&&L&&L.length&&L.length===guide.tracks.length&&L.every(x=>x.ok)); }
+  const units=()=>trackList().filter((x,i,L)=>x.t&&L.findIndex(y=>y.key===x.key)===i);
+  function listenReady(){ return !!(guide&&!guide.shared&&S&&info&&units().every(x=>isAdd(x.t)||x.mix||srcOf(x.t).listenOk)); }   /* le son de départ doit pouvoir être joué en entier ; un son ajouté en préparation reste muet */
+  const audioNeed=()=>zoneOn||retour||units().some(x=>!x.mix||x.t.dup||muted.has(x.key)||(x.t.gain!=null&&+x.t.gain!==1)||x.t.mode==='path');   /* rien d'autre que le mix : l'audio normal suffit */
   function stopPlayers(){ players.forEach(p=>{ p.el.pause(); p.el.removeAttribute('src'); p.el.load(); }); players.clear(); if(audioOn){ audioOn=false; player.muted=mixMuted; } }
   ['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{ if(actx&&actx.state==='suspended') actx.resume(); },true));
   function makePlayer(url){
@@ -570,14 +552,16 @@
     return [dL?nL/dL:0, dR?nR/dR:0];
   }
   function audioSync(){
-    const want=(isOpen()||zoneOn)&&listenReady();
+    const want=(isOpen()||zoneOn)&&listenReady()&&audioNeed();
     if(want!==audioOn){ audioOn=want; if(want){ mixMuted=player.muted; player.muted=true; } else { player.muted=mixMuted; players.forEach(p=>p.el.pause()); } }
     if(!want) return;
-    const list=trackList(), now2=player.currentTime, spatial=retour&&isOpen(); if(zoneOn) zoneUpdate();
-    info.listen.forEach(L=>{
-      let p=players.get(L.url); if(!p){ p=makePlayer(L.url); players.set(L.url,p); }
-      const f=norm(L.file); let gl=0, gr=0; const seen=new Set();
-      list.forEach(x=>{ if(norm(x.file)!==f||x.removed||muted.has(x.key)) return;
+    const list=units(), now2=player.currentTime, spatial=retour&&isOpen(); if(zoneOn) zoneUpdate();
+    const files=new Map(); list.forEach(x=>{ const s=srcOf(x.t); if(s.listen&&(x.mix||s.listenOk)&&!files.has(s.listen)) files.set(s.listen,+x.t.start||0); });
+    players.forEach((p,u)=>{ if(!files.has(u)&&!p.el.paused) p.el.pause(); });
+    files.forEach((start,url)=>{
+      let p=players.get(url); if(!p){ p=makePlayer(url); players.set(url,p); }
+      let gl=0, gr=0; const seen=new Set();
+      list.forEach(x=>{ if(srcOf(x.t).listen!==url||muted.has(x.key)) return;
         const pos=spatial&&posAt(x.t,now2); if(pos){ voiceSet(p,x.key,pos); seen.add(x.key); return; }   /* retour live stéréo : son placé rendu vers sa croix */
         const q=posAt(x.t,now2), vol=q?q[4]:(x.t&&x.t.gain!=null?+x.t.gain:1);
         if(zoneOn){ const z=zoneGains(x.t,now2); gl=Math.max(gl,vol*Math.sqrt(z[0])); gr=Math.max(gr,vol*Math.sqrt(z[1])); } else { gl=Math.max(gl,vol); gr=Math.max(gr,vol); } });
@@ -585,9 +569,10 @@
       p.gL.gain.setTargetAtTime(gl,actx.currentTime,0.05); p.gR.gain.setTargetAtTime(gr,actx.currentTime,0.05);
       const el=p.el; if(el.playbackRate!==player.playbackRate) el.playbackRate=player.playbackRate;
       if(el.readyState<1) return;
-      const dt=Math.abs(el.currentTime-now2);
-      if(player.paused){ if(!el.paused) el.pause(); if(dt>0.04) el.currentTime=now2; }
-      else { if(actx.state==='suspended') actx.resume(); if(dt>0.12) el.currentTime=now2; if(el.paused) el.play().catch(()=>{}); }
+      const at=now2-start, dt=Math.abs(el.currentTime-at);
+      if(at<0||at>=el.duration){ if(!el.paused) el.pause(); return; }   /* pas encore commencé, ou fini */
+      if(player.paused){ if(!el.paused) el.pause(); if(dt>0.04) el.currentTime=at; }
+      else { if(actx.state==='suspended') actx.resume(); if(dt>0.12) el.currentTime=at; if(el.paused) el.play().catch(()=>{}); }
     });
     master.gain.value=mixMuted?0:player.volume;
   }

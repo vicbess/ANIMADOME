@@ -1,0 +1,108 @@
+{
+ "etapes": [
+  {
+   "id": "son",
+   "titre": "Partir du son",
+   "fichier": "guide-1-son.gif",
+   "version": 1797906180,
+   "pas": 220,
+   "images": [
+    1,
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "ambi",
+   "titre": "Le son dans le dôme",
+   "fichier": "guide-2-ambi.gif",
+   "version": 1797906200,
+   "pas": 220,
+   "images": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "style",
+   "titre": "Trouver une direction",
+   "fichier": "guide-3-style.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    1,
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "phases",
+   "titre": "Raconter en phases",
+   "fichier": "guide-4-phases.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "anim",
+   "titre": "Donner vie",
+   "fichier": "guide-5-anim.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    1,
+    1,
+    14,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "events",
+   "titre": "Rythmer et ponctuer",
+   "fichier": "guide-6-events.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    16,
+    1,
+    1,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "recul",
+   "titre": "Prendre du recul",
+   "fichier": "guide-7-recul.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    16,
+    1,
+    1
+   ]
+  },
+  {
+   "id": "partage",
+   "titre": "Partager",
+   "fichier": "guide-8-partage.gif",
+   "version": 1797906018,
+   "pas": 220,
+   "images": [
+    1,
+    1
+   ]
+  }
+ ]
+}

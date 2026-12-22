@@ -21,7 +21,7 @@ L'outil tourne dans le navigateur (HTML + JavaScript, rien à installer côté p
    powershell -ExecutionPolicy Bypass -File setup.ps1
    ```
    Il vérifie Git et ta clé GitHub, **récupère les mix** dans `dome-preview/mixes`, règle l'identité utilisée pour tes publications et te dit où placer l'audio.
-4. **Ajouter l'audio** du mix avec le bouton **Select Audio files** (sous le sélecteur de mix) : **A** = le fichier à lire (obligatoire, copié à la bonne place dans le dossier du mix), **B** = des pistes séparées de bonne qualité à analyser (facultatif, même durée que A). Les fichiers audio ne sont jamais sur GitHub : les collaborateurs se les échangent directement. Tu peux aussi les déposer à la main à l'endroit indiqué par `setup.ps1`.
+4. **Ajouter l'audio** du mix avec le bouton **⚙** (à côté du sélecteur de mix) puis **Select Audio files** : **A** = le fichier à lire (obligatoire, copié à la bonne place dans le dossier du mix), **B** = des pistes séparées de bonne qualité à analyser (facultatif, même durée que A). Les fichiers audio ne sont jamais sur GitHub : les collaborateurs se les échangent directement. Tu peux aussi les déposer à la main à l'endroit indiqué par `setup.ps1`.
 5. Lancer `RUN_ANIMADOME.bat` (à la racine du projet : démarre le serveur dans une fenêtre réduite puis ouvre la page ; l'icône `dome-preview/assets/animadome-b.ico` sert pour un raccourci sur le bureau) ou `dome-preview/lancer-apercu.bat` (ou `powershell -ExecutionPolicy Bypass -File dome-preview/serve.ps1`) puis ouvrir <http://localhost:8765/show.html>. Le serveur s'arrête tout seul quand la dernière page est fermée (jamais pendant une analyse, un rendu ou un téléchargement).
 
 ### Accès en écriture (pour publier)
@@ -30,29 +30,49 @@ Lire et utiliser l'outil ne demande aucun compte. **Publier** (une version de l'
 - une **clé SSH** liée à ton compte GitHub : `ssh-keygen -t ed25519`, puis coller le contenu de `~/.ssh/id_ed25519.pub` dans GitHub > Settings > SSH keys ;
 - une adresse de commit : utilise l'adresse « noreply » de GitHub (Settings > Emails) pour ne pas exposer ta vraie adresse. `setup.ps1` te la demande.
 
-## Ce que fait l'outil
+## Créer un spectacle, étape par étape
 
-Le détail de chaque bouton est dans son infobulle ; voici les grandes étapes.
+Dans la page, le bouton **?** au bout des onglets ouvre ces tutoriels à l'étape où tu en es ; on y avance à son rythme.
 
-1. **Voir le dôme** : vue 2D (la référence), vue 3D, et **GéoLists** pour sélectionner des formes.
-2. **Écrire le scénario** : le mix est découpé en phases (fichier texte « descriptif »), chacune avec des effets continus et des **events** posés sur la timeline, choisis dans l'**Event Bank**. **Éditer la description** change le texte d'une phase ; il reste en rouge tant que l'animation ne le suit pas.
-3. **Se faire aider par l'IA** (facultatif) : **Créer l'anim de la phase** anime une phase d'après son texte et le son, **Clean anim/transitions de phase** cherche et corrige les défauts et les passages abrupts.
-4. **Habiller pour la vidéo** : la **vue Cinematic** met le dôme sur un fond animé et enregistre le mix en MP4 (Full HD ou 4K, ffmpeg requis).
-5. **Spatialiser le son** : voir ci-dessous.
-6. **Partager** : les phases se publient et se récupèrent entre collaborateurs.
+### 1. Partir du son
+![Partir du son](dome-preview/docs/img/guide-1-son.gif)
 
-Un badge **IA** signale ce qui dépense des tokens, un badge **clé à molette** un outil à installer. **Purger les fichiers inutilisés** (à côté de **Select Audio files**) montre ce qui ne sert plus dans le dossier du mix, puis l'envoie à la corbeille Windows.
+Ne télécharge que des contenus que tu as le droit d'utiliser.
+
+### 2. Le son dans le dôme (facultatif)
+![Le son dans le dôme](dome-preview/docs/img/guide-2-ambi.gif)
+
+### 3. Trouver une direction
+![Trouver une direction](dome-preview/docs/img/guide-3-style.gif)
+
+### 4. Raconter en phases
+![Raconter en phases](dome-preview/docs/img/guide-4-phases.gif)
+
+### 5. Donner vie
+![Donner vie](dome-preview/docs/img/guide-5-anim.gif)
+
+### 6. Rythmer et ponctuer
+![Rythmer et ponctuer](dome-preview/docs/img/guide-6-events.gif)
+
+### 7. Prendre du recul
+![Prendre du recul](dome-preview/docs/img/guide-7-recul.gif)
+
+### 8. Partager
+![Partager](dome-preview/docs/img/guide-8-partage.gif)
+
+Une phase dont un collaborateur a publié une autre version devient **jaune striée de rouge**. Les fichiers audio ne sont jamais publiés.
 
 ## Ambisonie (son dans le dôme)
 
-L'onglet **AMBISONIE** produit un fichier ambisonique (ambiX) à partir du mix ; le décodage vers les enceintes se fait hors de l'outil.
+L'**ambisonie** est un fichier son (ambiX) qui décrit d'où vient chaque son ; le décodage vers les enceintes se fait hors de l'outil. Dans la page, tout ce qui en parle est écrit en **bleu clair**.
 
-1. **Créer Ambisonie…** : choisir les sons (leur somme doit redonner le mix, pas deux fois le même), et pour chacun **répartition auto** (tout autour), **placement manuel** ou **stems** (séparer d'abord une musique).
-2. Choisir les sorties (écrire l’audio, guide visuel, stems), puis **Créer**.
-3. Dans l'onglet : écouter et voir chaque son (**Visualiser ambisonie**), déplacer les sons placés sur la vue 2D.
-4. **Écrire l'ambisonie finale…** : enregistre le fichier à l'endroit de ton choix.
+1. **Rien à faire pour le mix** : à la fin de l'analyse, le mix entier est réparti dans le dôme. Si tes pistes séparées redonnent le mix, elles servent à le faire en meilleure qualité.
+2. **Ajouter des sons** (onglet **AMBISONIE**) : un bruitage, une voix ; choisir quand il commence, puis glisser sa croix sur le dôme. Plusieurs clefs font un trajet.
+3. **Mettre à jour l'ambisonie**, puis **Exporter…** pour copier le fichier.
 
-Les stems sont gardés en FLAC 24 bits (sans perte) dans le dossier du mix. Sans ambisonie, le bouton devient **Visualiser stéréo** : gauche à l'ouest, droite à l'est. Certaines animations naissent du côté d'où vient leur instrument.
+**Et les animations ?** Un event va tout seul là où est son son : la place donnée dans AMBISONIE, sinon la gauche / droite de la stéréo. Seule sa place change, jamais son moment, sa couleur ni son effet ; la liste s'affiche à la fin et chaque event peut rester où il était.
+
+Sans ambisonie, le bouton devient **Visualiser stéréo** : gauche à l'ouest, droite à l'est.
 
 ## Mettre à jour l'outil
 
@@ -64,30 +84,13 @@ Les versions de l'outil sont des **étiquettes Git** (`v1.1.0`…) de la branche
 
 Seul le dépôt officiel de l'outil est utilisé ; il faut un accès en écriture pour publier.
 
-## Télécharger de l'audio et créer un mix
-
-- Onglet **DL YOUTUBE** (panneau de droite) : colle une adresse (playlist : toute la playlist ; vidéo : cette vidéo seule), **vérifie la qualité** disponible, puis **télécharge** la meilleure piste audio, sans ré-encodage par défaut (WAV, FLAC ou MP3 320 en option), dans un dossier à son nom sur le bureau. Nécessite yt-dlp (la page propose de l'installer). Ne télécharge que des contenus que tu as le droit d'utiliser.
-- **Select Audio files** > **Créer un nouveau mix** : donne un nom, choisis l'audio ; le dossier `mixes/<nom>/` est créé comme les autres et la page s'ouvre dessus.
-
 ## Connecter une IA au prompteur
 
 Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan pour chaque prompt envoyé après la connexion ; la progression et la réponse s'affichent au-dessus du prompteur. Il faut Claude Code installé et connecté une fois (`claude auth login`). Il peut lire et modifier les fichiers du projet, mais ne lance aucune commande et ne modifie pas les scripts ; le serveur reconstruit la page ensuite. Pour « Créer l'anim de la phase » et « Clean anim/transitions de phase », il suit les règles d'animation du projet (`dome-preview/docs/moteur-effets.md`), voit le résultat en images et se corrige (Edge ou Chrome requis).
 
 ## Travailler à plusieurs sur un mix
 
-Chaque mix est un projet qui dépend d'un audio. Le travail se partage **phase par phase** :
-
-- **publish phases** (en haut à gauche, à côté du choix du mix, ou dans le menu d'une phase) publie **toutes les phases** du mix d'un coup, dans `publish/<ton nom d'utilisateur>_phases.json`. Le nom est **toujours en préfixe** : deux personnes qui publient en même temps n'écrasent rien. Chaque phase contient son texte, ses réglages, ses events (copies comprises) et son timing, avec un numéro de version qui n'augmente que si son contenu change.
-- **Ctrl+Z** annule et **Ctrl+Y** rétablit les modifications d'events (déplacés, étirés, ajoutés, dupliqués ou supprimés) et de courbes d'animation, jusqu'à 30 pas.
-- Quand un **autre utilisateur** a publié une version qui diffère de la tienne, la **barre colorée** de la phase devient **jaune striée de rouge** (numéro en jaune). Le test se fait sur GitHub toutes les 3 minutes, sans rien écrire chez toi.
-- **Clic sur la barre colorée d'une phase, ou sur « PHASE X » / son titre** : menu avec
-  - **updater phase X** : liste les versions disponibles (utilisateur, version, date, nombre d'events) et remplace le texte, les réglages et les events de cette phase par la version choisie. Une sauvegarde est faite et un bouton **Annuler** restaure l'état précédent ;
-  - **check for updates** : vérifie tout de suite sur GitHub et indique les phases à mettre à jour ;
-  - **publish phases** : publie toutes les phases.
-- Les bornes des phases sont fixées par la personne qui démarre le mix ; une version dont les bornes diffèrent des tiennes n'est pas encore récupérable.
-- La **carte visuelle d'ambisonie** (d'où vient le son) voyage avec les phases : « publish phases » l'envoie si tu l'as calculée, la mise à jour de phases récupère celle du collaborateur sans écraser la tienne. Les fichiers audio ambisoniques ne sont jamais publiés.
-
-Le détail du format est dans le [README des mix](https://github.com/vicbess/MIX_Animadome).
+Le travail se partage **phase par phase** : chacun publie dans son propre fichier (`publish/<nom>_phases.json`), sans écraser celui des autres. Le format est décrit dans le [README des mix](https://github.com/vicbess/MIX_Animadome).
 
 ## Travailler avec Claude (facultatif)
 
@@ -116,7 +119,7 @@ ANIMADOME/
 │  ├─ lancer-apercu.bat      lance le serveur et la page
 │  ├─ assets/                logo et textures de la vue Cinematic
 │  ├─ docs/moteur-effets.md  effets et règles d'animation (mémoire de l'outil)
-│  ├─ compare.html           comparaison de versions d'une phase côte à côte
+│  ├─ compare.js             vue Comparer : deux versions du mix côte à côte
 │  ├─ tools/                 analyse du son et son installation (facultatives), contrôle en images, purge
 │  └─ mixes/                 dépôt séparé des mix (non suivi par ce dépôt)
 ├─ LICENSE                   MIT
