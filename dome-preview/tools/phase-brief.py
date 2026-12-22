@@ -101,8 +101,8 @@ def main():
         for k, s in PO['src'].items():
             q = s[int(a * 10):int(b * 10)]; p = np.array([(AL.index(c) - 32) / 31 for c in q if c != '0'])
             if not len(q) or len(p) < .03 * len(q): continue
-            g, d = 100 * (p < -.17).mean(), 100 * (p > .17).mean(); L.append('- `%s` : présent %.0f %% du temps ; %s' % (k, 100 * len(p) / len(q), 'centré' if g + d < 8 else 'à gauche %.0f %%, à droite %.0f %%' % (g, d)))
-        L.append('→ un effet local suit un son avec le réglage `son` (ex. `son:\'wind\'`) ; un son centré = effet sur tout le dôme.')
+            g, d = 100 * (p < -.06).mean(), 100 * (p > .06).mean(); L.append('- `%s` : présent %.0f %% du temps ; %s' % (k, 100 * len(p) / len(q), 'centré' if g + d < 15 else 'à gauche %.0f %%, à droite %.0f %%' % (g, d)))
+        L.append('→ un effet local suit son instrument tout seul (`son:\'wind\'` pour en choisir un autre, `son:0` pour le garder en place), avec un placement exagéré ; oiseaux : très marqué. Un son vraiment centré = effet sur tout le dôme.')
     else: L.append('non mesurés : lancer tools/positions.py <dossier_mix>')
     # --- trous d'export et events déjà posés par l'auteur
     gaps = [(max(a, g0), min(b, g1)) for g0, g1 in A.get('gaps', []) if g1 > a and g0 < b]

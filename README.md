@@ -66,11 +66,11 @@ Une phase dont un collaborateur a publié une autre version devient **jaune stri
 
 L'**ambisonie** est un fichier son (ambiX) qui décrit d'où vient chaque son ; le décodage vers les enceintes se fait hors de l'outil. Dans la page, tout ce qui en parle est écrit en **bleu clair**.
 
-1. **Rien à faire pour le mix** : à la fin de l'analyse, le mix entier est réparti dans le dôme. Si tes pistes séparées redonnent le mix, elles servent à le faire en meilleure qualité.
+1. **Rien à faire pour le mix** : à la fin de l'analyse, le mix entier est réparti dans le dôme. Il part toujours d'une copie complète et sans perte, `mix-complet.flac`, gardée dans le dossier du mix : si tu lis un MP3, donne aussi le WAV ou le FLAC du mix (ou toutes ses pistes) en **B**.
 2. **Ajouter des sons** (onglet **AMBISONIE**) : un bruitage, une voix ; choisir quand il commence, puis glisser sa croix sur le dôme. Plusieurs clefs font un trajet.
 3. **Mettre à jour l'ambisonie**, puis **Exporter…** pour copier le fichier.
 
-**Et les animations ?** Un event va tout seul là où est son son : la place donnée dans AMBISONIE, sinon la gauche / droite de la stéréo. Seule sa place change, jamais son moment, sa couleur ni son effet ; la liste s'affiche à la fin et chaque event peut rester où il était.
+**Et les animations ?** Un event ou un effet local va tout seul là où est son son, de façon un peu exagérée pour que ça se voie (surtout les oiseaux) : la place donnée dans AMBISONIE, sinon la gauche / droite de la stéréo. Seule sa place change, jamais son moment, sa couleur ni son effet ; la liste s'affiche à la fin et chaque event peut rester où il était.
 
 Sans ambisonie, le bouton devient **Visualiser stéréo** : gauche à l'ouest, droite à l'est.
 

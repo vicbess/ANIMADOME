@@ -48,7 +48,7 @@ GUIDES = [
   ('Ajoute tes propres sons', 'Un bruitage, une voix, un instrument : ils se posent par-dessus le mix, à l’instant choisi.', AMBI + "return [gB('+ Ajouter un son'),gQ('[data-start]')];", {'large': 760}),
   ('Donne-leur une place', 'Glisse la croix : le centre est au-dessus de toi, le bord à l’horizon. Plusieurs clefs font un trajet.', AMBI + "return gQ('.domewrap');", {'large': 1280}),
   ('Écoute au casque', 'Coche cette case : chaque son placé s’entend là où est sa croix.', AMBI + "const e=gQ('[data-a=retour]').closest('.am-r'); e.scrollIntoView({block:'center'}); await W8(300); return e;", {'large': 760}),
-  ('Les animations suivent', 'Un event va là où est son son. Son moment, sa couleur et son effet ne changent pas.', AMBI + "const s=[...document.querySelectorAll('.side summary')].find(e=>/Animations et sons/.test(e.textContent)); if(!s.parentElement.open) s.click(); await W8(600); const d=[...document.querySelectorAll('.side details')].find(e=>/Animations et sons/.test(e.textContent)); d.scrollIntoView({block:'center'}); await W8(300); return d;", {'large': 760}),
+  ('Les animations suivent', 'Un event va là où est son son. Son moment, sa couleur et son effet ne changent pas.', AMBI + "const c=gQ('#ambiWin [data-g=follow]').closest('.am-t'); c.scrollIntoView({ block:'center' }); await W8(300); return c;", {'large': 760}),
   ('Mets à jour, puis exporte', 'Rien n’entre dans le fichier avant ce bouton. « Exporter… » le copie où tu veux.', AMBI + "const i=gQ('[data-start]'); i.value='6:30.0'; i.dispatchEvent(new Event('change',{bubbles:true})); await W8(900); return gQ('.am-final');", {'large': 760}),
  ], os.environ.get('GUIDE_AMBI', 'sylvasonic')),
  ('style', 'Trouver une direction', [

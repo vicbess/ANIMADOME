@@ -372,7 +372,7 @@ public static class Srv {
     }
     else target = Path.GetFullPath(Path.Combine(md, "tracks", name));
     if (!target.StartsWith(md)) return "KO chemin refusé";
-    if (kind == "track" && reset) { string td = Path.GetDirectoryName(target); if (Directory.Exists(td)) foreach (var old in Directory.GetFiles(td)) { try { File.Delete(old); } catch { } } }   // nouveau lot de pistes : on repart d'un dossier vide
+    if (kind == "track" && reset) { string td = Path.GetDirectoryName(target); if (Directory.Exists(td) && Directory.GetFiles(td).Length > 0) { string od = Path.Combine(md, "pistes-remplacees"); Directory.CreateDirectory(od); try { Directory.Move(td, Path.Combine(od, DateTime.Now.ToString("yyyyMMdd-HHmmss"))); } catch (Exception exm) { return "KO anciennes pistes impossibles à mettre de côté : " + exm.Message; } } }   // nouveau lot de pistes : l'ancien n'est jamais effacé, il est mis de côté (« Fichiers inutiles » le propose)
     Directory.CreateDirectory(Path.GetDirectoryName(target)); string part = target + ".part"; long total = 0, limit = kind == "descriptif" ? 2L * 1024 * 1024 : 6L * 1024 * 1024 * 1024;
     try {
       using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write)) { byte[] buf = new byte[262144]; int n; var s = c.Request.InputStream; while ((n = s.Read(buf, 0, buf.Length)) > 0) { total += n; if (total > limit) throw new Exception("fichier trop volumineux (6 Go max)"); fs.Write(buf, 0, n); } }

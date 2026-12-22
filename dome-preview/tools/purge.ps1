@@ -1,7 +1,7 @@
 ﻿# Purge des fichiers inutilisés d'un mix : appelé par serve.ps1 (route /api/purge?do=list|go&mix=...).
 #   list : JSON { busy, items:[{ path, kind, mb, why }] } ; ne supprime rien.
 #   go   : tableau JSON de chemins relatifs sur l'entrée standard ; seuls ceux qui sont encore candidats sont envoyés à la corbeille Windows.
-# Périmètre : le dossier du mix, rien d'autre. Jamais touchés : audio du mix, analyses, descriptif, fxmap, layers, CONTEXT.md, publish/, variants/, exports/, clean/ (sauf les copies de contexte au-delà des 5 dernières).
+# Périmètre : le dossier du mix, rien d'autre. Jamais touchés : audio du mix, mix-complet.flac, pistes de l'auteur (tracks/), analyses, descriptif, fxmap, layers, CONTEXT.md, publish/, variants/, exports/, clean/ (sauf les copies de contexte au-delà des 5 dernières).
 param([Parameter(Mandatory)][string]$Do, [Parameter(Mandatory)][string]$Mix)
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding $false
@@ -18,10 +18,10 @@ $busy = (Recent (Join-Path $mixDir 'analysis.log') 3) -or (Recent (Join-Path $mi
 
 function Get-Candidates {
   $c = @()
-  # pistes de tracks/ que les réglages d'ambisonie ne citent pas
-  $td = Join-Path $mixDir 'tracks'; $reg0 = ''; $rf0 = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf0) { $reg0 = [IO.File]::ReadAllText($rf0, $utf8) }
-  $cmp = ''; $cf = Join-Path $mixDir 'ambisonie\pistes-mix.json'; if (Test-Path -LiteralPath $cf) { $cmp = [IO.File]::ReadAllText($cf, $utf8) }; $useT = ($reg0 -match '"base"\s*:\s*"pistes"') -or ($cmp -match '"ok"\s*:\s*true')   # pistes qui servent à l'ambisonie : jamais proposées
-  if (-not $busy -and -not $useT -and (Test-Path -LiteralPath $td)) { foreach ($f in Get-ChildItem -LiteralPath $td -Force) { if ($reg0.Contains($f.Name) -or $reg0.Contains($f.BaseName + '.')) { continue }; $c += [pscustomobject]@{ p = $f.FullName; kind = 'piste non utilisée'; why = 'dans tracks/, citée ni par l''ambisonie ni par la scène' } } }
+  # RÈGLE de l'auteur (22 déc. 2026) : ses pistes (tracks/) et mix-complet.flac ne sont JAMAIS proposés ; seulement les anciens lots mis de côté dans pistes-remplacees/ quand il en a donné de nouveaux
+  $reg0 = ''; $rf0 = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf0) { $reg0 = [IO.File]::ReadAllText($rf0, $utf8) }
+  $od = Join-Path $mixDir 'pistes-remplacees'
+  if (-not $busy -and (Test-Path -LiteralPath $od)) { foreach ($d in Get-ChildItem -LiteralPath $od -Directory -Force) { $c += [pscustomobject]@{ p = $d.FullName; kind = 'anciennes pistes'; why = 'remplacées par un envoi plus récent' } } }
   # jeux de stems d'ambisonie anciens : on garde le plus récent et ceux que les réglages citent encore
   $sd = Join-Path $mixDir 'ambisonie\stems'
   if (-not $busy -and (Test-Path -LiteralPath $sd)) {

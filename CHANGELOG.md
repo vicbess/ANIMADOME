@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.1.0 — 2026-12-22
+
+**Son et ambisonie**
+- « Select Audio files » : une copie sans perte de tes pistes reste toujours dans le dossier du mix. Seuls les stems sont effacés à la fin de l'analyse, sauf si tu coches « conserver les stems ».
+- Chaque mix garde une version complète et sans perte (« mix-complet.flac »), et l'ambisonie est créée à partir d'elle. Si tu ne donnes qu'un MP3, l'outil te demande le WAV ou le FLAC.
+- « Visualiser ambisonie » peut être décoché dans l'onglet AMBISONIE.
+- Les animations suivent plus franchement la direction de leur son, surtout les oiseaux. Les effets locaux suivent leur instrument tout seuls.
+- L'ambisonie d'un mix dont les pistes exportées étaient incomplètes ou décalées pouvait être muette par endroits : corrigé, la copie est vérifiée d'un bout à l'autre et calée sur la lecture.
+- Tes pistes ne sont plus jamais effacées ni proposées dans « Fichiers inutiles » ; un ancien lot remplacé est mis de côté.
+- `tools/controle-mix.py` vérifie ces règles sur tous les mix.
+- Onglet AMBISONIE plus simple : un seul volet de réglages, plus aucun menu déroulant ; « tout autour » est la répartition conseillée.
+
+**Cinematic**
+- La rotation lente du dôme tourne toujours dans le sens horaire, un peu plus vite quand la musique s'anime. Avant, la forme Torsion pouvait la faire reculer.
+
+**Phases publiées**
+- Une phase publiée est maintenant complète : ses variations d'intensité et ses events automatiques partent avec elle, et « Update phase » les récupère. Republie tes phases pour en profiter.
+- « Update phase » échouait sur un mix sans event écrit dans `fxmap.js` : corrigé.
+
 ## v3.0.0 — 2026-12-22
 
 **Ambisonie refaite, plus simple**

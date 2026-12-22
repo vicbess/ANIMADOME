@@ -131,6 +131,13 @@ function Get-Sources($saved) {
   return $sources
 }
 
+# Version complète et sans perte du mix (mix-complet.flac, faite par tools/mix-complet.py), si elle va avec l'audio de lecture actuel ; sinon rien
+function Mix-Complet {
+  $t = Read-Text (Join-Path $mixDir 'analysis-audio.json'); if (-not $t) { return $null }
+  $c = ($t | ConvertFrom-Json).complet; if (-not $c -or -not $c.fichier) { return $null }
+  $p = Join-Path $mixDir ([string]$c.fichier); if (-not (Test-Path -LiteralPath $p) -or (Audio-Changed)) { return $null }
+  return [pscustomobject]@{ path = $p; gain = [double]$c.gain }
+}
 # Les pistes de l'auteur, additionnées, redonnent-elles le mix ? Trois extraits de 30 s comparés à l'audio de lecture (décalage jusqu'à 100 ms et volume compensés). Résultat gardé tant que les fichiers ne changent pas.
 function Compare-Pistes([switch]$CacheOnly) {
   $cacheFile = Join-Path $ambi 'pistes-mix.json'; $mix = To-Full (Mix-Audio)
@@ -195,12 +202,9 @@ function Start-Encode($u) {
     if ($tr.mode -eq 'fixed') { $e.az = [double]$tr.az; $e.el = [double]$tr.el; $e.width = [double]$tr.width }
     elseif ($tr.mode -eq 'path' -and $tr.traj) { $e.path = $tr.traj; $e.width = [double]$tr.width }
     if ($g -eq 'mix' -and $base -eq 'stems') { $separate += $full }
-    elseif ($g -eq 'mix') {   # le mix en meilleure qualité quand les pistes de l'auteur le redonnent (l'audio de lecture est souvent un MP3)
-      $cp = Compare-Pistes
-      if ($cp -and $cp.ok) {
-        foreach ($q in @($src.Values | Where-Object { $_.group -eq 'pistes' } | Sort-Object { $_.path })) { $x = [ordered]@{}; foreach ($k in $e.Keys) { $x[$k] = $e[$k] }; $x.file = To-Full $q.path; $x.gain = [Math]::Round($gain * [double]$cp.gain, 3); $list += $x }
-        continue
-      }
+    elseif ($g -eq 'mix') {   # la version complète sans perte, vérifiée d'un bout à l'autre ; à défaut, l'audio de lecture (jamais la somme des pistes : un passage muet ou un décalage y passerait inaperçu)
+      $mc = Mix-Complet
+      if ($mc) { $e.file = $mc.path; $e.gain = [Math]::Round($gain * $mc.gain, 3); $list += $e; continue }
     }
     $list += $e
   }
@@ -271,7 +275,7 @@ if ($Do -eq 'list') {
   $stamp = 0; if (Test-Path -LiteralPath $guide) { $stamp = (Get-Item -LiteralPath $guide).LastWriteTimeUtc.Ticks }
   $wv = Get-ChildItem -LiteralPath $ambi -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[^.]+\.(wv|wav)$' } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
   $am = To-Full (Mix-Audio); $old = [bool]($wv -and (Test-Path -LiteralPath $am) -and (Get-Item -LiteralPath $am).LastWriteTimeUtc -gt $wv.LastWriteTimeUtc)
-  Out-Json @{ pistes = (Compare-Pistes -CacheOnly); audioChanged = (Audio-Changed); audioNewer = $old; dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
+  Out-Json @{ pistes = (Compare-Pistes -CacheOnly); complet = [bool](Mix-Complet); audioChanged = (Audio-Changed); audioNewer = $old; dir = $ambi; sources = @($sources); saved = $saved; scene = $scene; outputs = @($outputs); guide = "$stamp"; encoder = (Test-Path -LiteralPath $encoder); job = (Job-Status) }
   exit 0
 }
 

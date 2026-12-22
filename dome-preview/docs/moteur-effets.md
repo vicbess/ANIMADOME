@@ -285,18 +285,19 @@ Ordre de la source, relue en direct : **1) place donnée dans AMBISONIE** (son p
 4. **Gauche = ouest, droite = est.** La stéréo ne donne ni l'avant / arrière ni la hauteur. Sans autre indice : grave près du bord, aigu près du sommet.
 5. **Un décor ne bouge pas** : seuls 1 à 3 éléments locaux suivent un son en même temps, et un seul se déplace vraiment. Le feuillage, l'eau et les troncs restent sur tout le dôme.
 6. **Son bref = place prise à l'attaque puis figée ; son long = il glisse**, avec une moyenne de 1 à 3 s. Jamais de saut d'un bord à l'autre pour une ligne continue.
-7. **Le côté se voit sans vider l'autre** : au plus deux fois plus de lumière du côté du son ; pas de moitié de dôme noire.
+7. **Exagérer la direction** (règle de l'auteur, 22 déc. 2026) : dès qu'une direction est trouvable, on force un peu le placement. L'écart est rapporté à l'écart habituel du son, donc un son peu large occupe toute la largeur du dôme. Un son vraiment centré (moins de 0,5 dB) reste centré, et une place réglée à la main dans AMBISONIE n'est jamais exagérée. L'autre côté baisse, sans devenir noir.
+   **Oiseaux : placement très marqué.** Les plus à gauche et à droite de chaque passage (± 60 s) se posent aux deux bouts du dôme, au bord ; l'oiseau y est plus grand et plus clair, et le décor se retire un peu autour de lui. Tout nouvel effet d'oiseau s'ajoute à `SON_OIS`.
 8. **Changer la place d'un son ne change que la place** des animations : jamais leur moment, leur couleur, leur durée ni leur effet, et aucune animation n'est créée. C'est pour cela qu'il n'y a pas de « repositionnement par IA » : les events suivent tout seuls, l'auteur voit la liste à la fin de la création de l'ambisonie et décoche ceux qui doivent rester (`fixes`), ou coupe tout (`follow:false`).
-9. **Anim de base ou secondaire créée et locale : elle porte `son`** dès que son effet sait le lire. Dans une phase déjà validée, on ne l'ajoute pas sans demande.
+9. **Tout effet local suit son instrument sans réglage** (`SON_BASE` du template, depuis la 3.1.0), dans tout mix. `son:'…'` choisit un autre son, `son:0` garde l'effet à sa place. **Nouvel effet local : il lit `p.son` et s'ajoute à `SON_BASE`** (oiseau : aussi à `SON_OIS`).
 10. **Audio changé (même durée) : analyse à refaire d'abord** ; les directions et les instants ne valent que pour le fichier analysé.
 
 **Technique**
 - **Mesure** : `tools/positions.py` → `positions.js` (`window.POS`), dans chaque analyse : une direction toutes les 0,1 s par stem, bande du mix et piste séparée ; une direction et une origine par chant de `voix.js`. Sans stems, les bandes du mix suffisent ; mix mono = tout centré.
-- **Activer** dans `fxmap.js` ou un event : `son:1` (source habituelle de l'effet) ou `son:'wind'` (drums, bass, vocals, other, guitar, piano, wind, reverb, low, lowmid, mid, high, nom d'une piste séparée ; son ajouté dans AMBISONIE : `'aj:<nom du fichier>'`). Sans `son`, une anim de base ne change pas.
+- **Activer** dans `fxmap.js` ou un event : `son:1` (source habituelle de l'effet) ou `son:'wind'` (drums, bass, vocals, other, guitar, piano, wind, reverb, low, lowmid, mid, high, nom d'une piste séparée ; son ajouté dans AMBISONIE : `'aj:<nom du fichier>'`). Sans `son` : source de `SON_BASE` pour un effet local ; un décor ne change pas.
 - **Events** (`sonEv()`, `sonAuto()`, `leanApply()` du template) : source = celle qui attaque ou domine au début de l'event, avec préférence pour un son nettement placé. Un effet qui lit `p.th`, `p.ang` ou `evTh(p)` naît à la place du son ; tout autre effet **penche** (plus lumineux du côté du son) et suit ses déplacements. `son:0` désactive. Exclus : `Noir`, `Fade`, `Vibration`, aperçu de la banque. Le survol dans le journal dit quel son est suivi.
 - **Sons ajoutés** : force lue dans la carte ambisonique (`ajEnv()`), donc prise en compte une fois le son **dans le fichier** ; sa place, elle, est suivie en direct.
 - **Effets prêts** : Chants (direction de chaque chant), Coassée, Volute (+ `vents:1`), Clarines, Peaux, Claves ; tout event réglé par `th` / `ang` / `rad`.
-- **Écrire un nouvel effet local** : `d=sonDir(source,t)` puis `[angle,rayon]=sonPlace(d,angle0,rayon0)` et `sonNear(nœuds,angle,rayon)`. Écart stéréo amplifié × 2,2 ; moins de 1,2 dB d'écart = centré.
+- **Écrire un nouvel effet local** : `d=sonDir(source,t)` puis `[angle,rayon]=sonPlace(d,angle0,rayon0)` et `sonNear(nœuds,angle,rayon)`. Écart amplifié par `sonStereo` selon l'écart habituel de la source (`sonEch`) ; chants : `sonCall`, échelle du passage (`callEch`).
 - **Limites** : une ligne continue (Volute) suit environ 2 fois sur 3 les sons brefs ; mesures ignorées si la durée du mix a changé.
 
 
