@@ -1,11 +1,11 @@
 # État actuel du projet
 
-- **Version :** v3.1.0 (2026-12-22) : outil et phases des deux mix publiés.
+- **Version :** v3.1.1 (2026-12-22) : corrections de la relecture complète de l'outil (liste dans `CHANGELOG.md`). Phases des deux mix : inchangées depuis la 3.1.0.
 - **Fichiers son (règle de l'auteur) :** chaque mix garde `mix-complet.flac` (`tools/mix-complet.py`) et ses pistes en FLAC, jamais effacés ni proposés à la purge ; remplacés, ils vont dans `pistes-remplacees/`. L'ambisonie part de `mix-complet.flac`. **Contrôle : `tools/controle-mix.py`** (python du venv), à lancer après toute analyse et avant toute publication ; les deux mix sont conformes. Seuls les stems s'effacent.
 - **Cinematic :** rotation lente toujours horaire (`cineRotAt` : vitesse x 1 à x 1,8 selon la musique ; Torsion fixe ; `cineTwistOut`). Ne jamais lier un angle à l'activité, seulement une vitesse positive.
 - **Placement par le son EXAGÉRÉ (règle de l'auteur) :** écart rapporté à l'écart habituel du son (`sonStereo`, `sonEch`) ; oiseaux très marqués (`callEch`, `SON_OIS`, `sonOis`). Mesuré sur Sylvasonic : chants latéraux du bon côté 93 % (44 % sans). Repères : 2:13, 13:55, 25:26, 39:19. Tout effet local suit son instrument sans réglage (`SON_BASE`, `son:0` pour le figer).
 - **Sylvasonic :** toutes les anims validées par l'auteur ; ambisonie refaite en « tout autour ».
-- **Bugs connus :** aucun connu. Jamais testés : vraie analyse complète, export depuis la page, « Créer l'anim » depuis le bouton.
+- **Bugs connus :** aucun connu. Analyse complète testée sur un extrait de 40 s, sans carte graphique. Jamais testés : fenêtre d'export, « Séparer en stems », « Créer l'anim » depuis le bouton, stems en plus.
 - **Phases publiées complètes** : `phases[].layers` (variations et events automatiques), repris par « Update phase ».
 - **Prochaine étape :** largeur réelle des barres à demander à l'auteur ; écoute à 60° / 90°.
 - **RÈGLES :** aucune anim créée ou modifiée tant que l'auteur n'a pas cliqué sur « Créer l'anim de la phase » (ignorer les anciens [EDIT]) ; après une phase animée à sa demande, `tools/anim-a-jour.py <mix> mm:ss` ; aucune analyse relancée sur un mix de l'auteur sans demande ; les cases « Stems » suivent les stems du mix ; pas de « ? » dans les sous-menus.
@@ -107,7 +107,7 @@ Les boutons « Éditer la description » et « Nettoyer l'anim de la phase » en
 | `mixes/<mix>/mix.json` | Nom du mix, fichier audio, nom du descriptif. |
 | `mixes/<mix>/descriptif-<mix>.txt` | Le scénario écrit : phases `[mm:ss => mm:ss] Titre` (ou `[mm:ss => mm:ss] {35b} Titre` : numéro imposé d'une phase insérée ; la page affiche ce numéro, les outils (`phase-brief.py`, `aniCheckPhase`) prennent ce numéro affiché ; les séparateurs de phases se déplacent à la souris sur la timeline, voir `moteur-effets.md`), texte technique en gras (`**…**`), son en italique (`_…_`), events `*mm:ss*` suivis de leur texte. Un event invoqué par son nom : `Nom : texte`. |
 | `mixes/<mix>/fxmap.js` | Réglages techniques : `phases` (effets continus par phase, clé = début `mm:ss`), `events` (une ligne par event, clé = `mm:ss`), `eventTypes` (descriptions génériques de la banque), `eventCategory`, `eventLib`… |
-| `mixes/<mix>/events-timing.json` | Positions, durées, copies d'events posés sur la timeline. **Géré par la page** (voir règles). |
+| `mixes/<mix>/events-timing.json` | Positions, durées, copies d'events posés sur la timeline. **Géré par la page** (voir règles). `__autoOff` = events automatiques de `layers.js` (« effet@instant ») que l'auteur a déplacés, étirés ou supprimés à la main : leur copie modifiée est dans `__dups`. |
 | `mixes/<mix>/stems.js beats.js features.js gut.js` | Analyse du son (calculée, ne pas éditer à la main) : kicks / frappes de la batterie séparée, temps (beat_this), stems, énergie. `analysis2.js` (local, ignoré par Git) garde les départs de sons de chaque piste ; `analysis2.report.md` est le bilan par phase à relire avec le descriptif. Tout est lancé par le bouton **Select Audio files** via `tools/run-analysis.ps1` (`analyze-v2.py`, `apply-analysis-v2.py` ; outils vérifiés par `tools/check-analysis.ps1`). |
 | `mixes/<mix>/prompts.jsonl`, `prompts-done.json` | Prompts reçus / traités (locaux, jamais versionnés). |
 | `mixes/<mix>/publish/<utilisateur>_phases.json` | Phases publiées (voir le README des mix). |

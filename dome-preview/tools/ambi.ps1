@@ -288,6 +288,10 @@ if ($Do -eq 'cancel') {
     Write-Text $doneFile '1'
     Add-Content -LiteralPath $logFile -Value 'ERREUR : annulé' -Encoding UTF8
     Get-ChildItem -LiteralPath $ambi -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.part\.' } | Remove-Item -Force -ErrorAction SilentlyContinue
+    # fichiers de travail (plusieurs Go) que le travail arrêté net n'a pas pu effacer lui-même
+    Remove-Item -LiteralPath (Join-Path $ambi 'reechantillon'), (Join-Path $ambi 'scene-enc.json') -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $env:TEMP -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^animadome_ambi_' + [regex]::Escape($Mix) + '_[0-9a-f]{32}$') } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    if ($j.type -eq 'export') { $to = [string](Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json).to; if ($to) { Remove-Item -LiteralPath ($to + '.part') -Force -ErrorAction SilentlyContinue } }
   }
   [Console]::Out.Write('OK'); exit 0
 }
@@ -345,7 +349,7 @@ if ($Do -eq 'run') {
       Log 'ETAPE vérification des outils d''analyse'
       $chk = & (Join-Path $PSScriptRoot 'check-analysis.ps1') | ConvertFrom-Json
       if (-not $chk.ok) { throw ('outils d''analyse manquants : ' + ($chk.missing -join ', ')) }
-      $work = Join-Path $env:TEMP ('animadome_ambi_' + [guid]::NewGuid().ToString('N'))
+      $work = Join-Path $env:TEMP ('animadome_ambi_' + $Mix + '_' + [guid]::NewGuid().ToString('N'))
       try {
         # les stems de Demucs sortent en 44,1 kHz : ils sont remis à la fréquence de la source (l'encodeur exige une seule fréquence)
         $info = & $ff -hide_banner -i $source 2>&1 | Out-String
@@ -381,8 +385,8 @@ if ($Do -eq 'run') {
   $code = 1
   try {
     $job = Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json
-    $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' }
-    if ($job.type -eq 'export') { Log 'ETAPE copie du fichier'; Copy-Item -LiteralPath $job.from -Destination $job.to -Force -ErrorAction Stop; Log 'ETAPE terminé'; $code = 0; return }
+    $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' } else { $env:PATH = (Split-Path -Parent $ff) + ';' + $env:PATH }   # Demucs l'appelle par son nom
+    if ($job.type -eq 'export') { Log 'ETAPE copie du fichier'; $pt = [string]$job.to + '.part'; try { Copy-Item -LiteralPath $job.from -Destination $pt -Force -ErrorAction Stop; Move-Item -LiteralPath $pt -Destination $job.to -Force -ErrorAction Stop } catch { Remove-Item -LiteralPath $pt -Force -ErrorAction SilentlyContinue; throw }; Log 'ETAPE terminé'; $code = 0; return }
     if ($job.type -eq 'prep') {   # son pas encore dans le fichier : de quoi l'entendre, le voir et le placer
       $k = 0; $n = @($job.files).Count
       foreach ($file in @($job.files)) {

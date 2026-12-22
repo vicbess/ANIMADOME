@@ -143,20 +143,21 @@ public static class Srv {
     return "git";
   }
   static string RepoRoot(string root) { return Path.GetFullPath(Path.Combine(root, "..")); }
-  static string Git(string repo, string args, out int code) {
+  static string Git(string repo, string args, out int code, bool all = false) {   // réponse seule quand tout va bien (un avertissement ne doit pas passer pour une valeur) ; all : avec les messages, pour un journal ; en erreur : tout
     var psi = new System.Diagnostics.ProcessStartInfo(GitExe(), args);
     psi.WorkingDirectory = repo; psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
     psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8;
     psi.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0"; psi.EnvironmentVariables["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes";
     using (var p = System.Diagnostics.Process.Start(psi)) {
-      var er = p.StandardError.ReadToEndAsync(); string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(180000); code = p.ExitCode; return (o + er.Result).Trim();
+      var er = p.StandardError.ReadToEndAsync(); string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(180000); code = p.ExitCode;
+      return (code == 0 && !all ? o : o + Regex.Replace(er.Result, @"(?m)^(warning: (in the working copy|LF will|CRLF will)|The file will have its original).*\r?\n?", "")).Trim();
     }
   }
   static string OfficialRemote(string repo) {   // seul le dépôt officiel de l'outil est accepté (jamais une adresse venue de la page)
     int c; string rem = Git(repo, "remote get-url origin", out c);
     if (c != 0 || !Regex.IsMatch(rem, @"vicbess/ANIMADOME(\.git)?$")) return null; return rem;
   }
-  static string Json(string s) { return "\"" + (s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "\\n").Replace("\t", " ") + "\""; }
+  static string Json(string s) { return "\"" + Regex.Replace((s ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "\\n").Replace("\t", " ").Replace("\b", ""), "[\\x00-\\x1f]", "") + "\""; }   // les caractères de contrôle des journaux (couleurs, retours) rendraient la réponse illisible
   static string Versions(string root) {
     lock (Lock) {
       string repo = RepoRoot(root); int c; string rem = OfficialRemote(repo); if (rem == null) return "{\"error\":\"dépôt distant inattendu\"}";
@@ -193,12 +194,13 @@ public static class Srv {
       File.WriteAllText(Path.Combine(root, "version.json"), "{\"version\":\"" + ver + "\",\"date\":\"" + date + "\"}\n", new UTF8Encoding(false));
       string cl = Path.Combine(repo, "CHANGELOG.md"); string old = File.Exists(cl) ? File.ReadAllText(cl, Encoding.UTF8) : "# Changelog\n\n";
       string entry = "## v" + ver + " — " + date + "\n\n" + (notes == "" ? "(pas de notes)" : notes) + "\n\n";
+      old = Regex.Replace(old.Replace("\r\n", "\n"), @"(?ms)^## v" + Regex.Escape(ver) + @" — .*?(?=^## |\z)", "");   // essai précédent dont l'envoi avait échoué : son entrée est remplacée
       int ix = old.IndexOf("\n## "); string nw = ix >= 0 ? old.Substring(0, ix + 1) + entry + old.Substring(ix + 1) : old.TrimEnd() + "\n\n" + entry;
       File.WriteAllText(cl, nw, new UTF8Encoding(false));
       string msg = Path.Combine(Path.GetTempPath(), "animadome-msg-" + Guid.NewGuid().ToString("N") + ".txt");
       File.WriteAllText(msg, "Version " + ver + "\n\n" + notes + "\n", new UTF8Encoding(false));
       try {
-        Func<string, bool> step = (a) => { string o = Git(repo, a, out c); log.AppendLine("> git " + (a.Length > 70 ? a.Substring(0, 70) + "…" : a)); if (o.Length > 0) log.AppendLine(o); return c == 0; };
+        Func<string, bool> step = (a) => { string o = Git(repo, a, out c, true); log.AppendLine("> git " + (a.Length > 70 ? a.Substring(0, 70) + "…" : a)); if (o.Length > 0) log.AppendLine(o); return c == 0; };
         if (!step("add -A")) return "KO\n" + log;
         string st = Git(repo, "status --porcelain", out c);
         if (st.Length > 0 && !step("commit -F \"" + msg + "\"")) return "KO\n" + log;
@@ -222,13 +224,38 @@ public static class Srv {
       string f = Git(repo, "fetch origin --tags --force --quiet", out c); if (c != 0) return "KO connexion à GitHub impossible :\n" + f;
       Git(repo, "rev-parse -q --verify refs/tags/v" + ver, out c); if (c != 0) return "KO version v" + ver + " introuvable";
       string oldHead = Git(repo, "rev-parse HEAD", out c);
-      string o = Git(repo, "switch --detach v" + ver, out c); log.AppendLine(o);
+      string o = Git(repo, "switch --detach v" + ver, out c, true); log.AppendLine(o);
       if (c != 0) return "KO\n" + log;
       bool okFiles = File.Exists(Path.Combine(root, "serve.ps1")) && File.Exists(Path.Combine(root, "version.json")) && File.Exists(Path.Combine(root, "show.html")) && File.ReadAllText(Path.Combine(root, "show.html"), Encoding.UTF8).Contains("<!doctype html>");
       if (!okFiles && oldHead.Length >= 7) { Git(repo, "switch --detach " + oldHead, out c); return "KO la version v" + ver + " est incomplète : l'ancienne version a été rétablie."; }
-      log.AppendLine("Version v" + ver + " installée. Relance le serveur (ferme sa fenêtre puis lancer-apercu.bat) et recharge la page.");
+      log.AppendLine("Version v" + ver + " installée. Relance le serveur (ferme sa fenêtre puis RUN_ANIMADOME) et recharge la page.");
       return "OK\n" + log;
     }
+  }
+  // ---------- Récupération du dépôt des mix (pull) sans jamais laisser le dossier à moitié fusionné ----------
+  static bool PullMix(string mixes, string own, StringBuilder log) {   // own : début du chemin des fichiers que l'on publie (la version qu'on vient d'exporter l'emporte)
+    int c, c2; string gd = Path.Combine(mixes, ".git"), at = Path.Combine(gd, "info", "attributes");
+    Func<bool> mid = () => Directory.Exists(Path.Combine(gd, "rebase-merge")) || Directory.Exists(Path.Combine(gd, "rebase-apply"));
+    if (mid()) { log.AppendLine("Une fusion commencée à la main est en cours dans le dossier mixes : termine-la (git rebase --continue) ou annule-la (git rebase --abort), puis recommence."); return false; }
+    string rule = "CONTEXT.md merge=union"; string cur = File.Exists(at) ? File.ReadAllText(at) : "";   // mêmes lignes de CONTEXT.md changées des deux côtés : les deux versions sont gardées
+    if (!cur.Contains(rule)) { Directory.CreateDirectory(Path.GetDirectoryName(at)); File.WriteAllText(at, (cur.Length > 0 ? cur.TrimEnd() + "\n" : "") + rule + "\n", new UTF8Encoding(false)); }
+    string s0 = Git(mixes, "rev-parse -q --verify refs/stash", out c2); if (c2 != 0) s0 = "";
+    string o = Git(mixes, "pull --rebase --autostash origin main", out c, true); log.AppendLine("> git pull --rebase --autostash origin main"); if (o.Length > 0) log.AppendLine(o);
+    for (int k = 0; k < 20 && c != 0 && mid() && own != ""; k++) {   // conflit sur mes propres publications (publiées depuis un autre ordinateur) : la mienne, plus récente, l'emporte
+      string[] bad = Git(mixes, "diff --name-only --diff-filter=U", out c2).Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries); if (bad.Length == 0 || !Array.TrueForAll(bad, x => x.Trim().StartsWith(own))) break;
+      foreach (string b in bad) { Git(mixes, "checkout --theirs -- \"" + b.Trim() + "\"", out c2); Git(mixes, "add -- \"" + b.Trim() + "\"", out c2); }
+      o = Git(mixes, "-c core.editor=true rebase --continue", out c, true); if (o.Length > 0) log.AppendLine(o);
+    }
+    if (c != 0) {
+      string files = mid() ? Git(mixes, "diff --name-only --diff-filter=U", out c2).Replace("\n", ", ") : "";
+      if (mid()) { Git(mixes, "rebase --abort", out c2); log.AppendLine("Conflit : toi et quelqu'un d'autre avez changé les mêmes lignes (" + files + "). Rien n'est perdu ni envoyé : le dossier est revenu à ton état, à fusionner à la main ou par l'IA."); }
+      else log.AppendLine("GitHub injoignable ou récupération refusée : rien n'est perdu, recommence plus tard."); return false;
+    }
+    string s1 = Git(mixes, "rev-parse -q --verify refs/stash", out c2); if (c2 == 0 && s1 != s0) {   // mise de côté non reprise : mes fichiers pas encore publiés et ceux reçus se contredisent : les miens restent, sans marqueurs de conflit
+      foreach (string b in Git(mixes, "diff --name-only stash@{0}^1 stash@{0}", out c2).Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries)) Git(mixes, "checkout stash@{0} -- \"" + b.Trim() + "\"", out c2);
+      Git(mixes, "reset -q", out c2); log.AppendLine("Certains de tes fichiers ont aussi été changés sur GitHub : les tiens sont gardés tels quels.");
+    }
+    return true;
   }
   // ---------- Publication des phases d'un mix : fichier mixes/<mix>/publish/<utilisateur>_phases.json, commit + push dans le dépôt des mix ----------
   static string PublishPhases(string body, string root, string mix) {
@@ -244,15 +271,18 @@ public static class Srv {
       string dir = Path.Combine(mdir, "publish"); Directory.CreateDirectory(dir);
       string rel = mix + "/publish/" + user + "_phases.json";
       File.WriteAllText(Path.Combine(dir, user + "_phases.json"), json.Replace("\r", "") + "\n", new UTF8Encoding(false));
-      Func<string, bool> step = (a) => { string o = Git(mixes, a, out c); log.AppendLine("> git " + (a.Length > 80 ? a.Substring(0, 80) + "…" : a)); if (o.Length > 0) log.AppendLine(o); return c == 0; };
+      Func<string, bool> step = (a) => { string o = Git(mixes, a, out c, true); log.AppendLine("> git " + (a.Length > 80 ? a.Substring(0, 80) + "…" : a)); if (o.Length > 0) log.AppendLine(o); return c == 0; };
       RunPs(root, "ambi.ps1", "-Do share -Mix " + mix + " -User " + user, 120000);   // carte visuelle d'ambisonie : publiée avec les phases
       string ambiRel = mix + "/publish/" + user + "_ambi.js"; bool hasAmbi = File.Exists(Path.Combine(dir, user + "_ambi.js"));
       string ctxRel = mix + "/CONTEXT.md"; bool hasCtx = File.Exists(Path.Combine(mdir, "CONTEXT.md")); string paths = "\"" + rel + "\"" + (hasCtx ? " \"" + ctxRel + "\"" : "") + (hasAmbi ? " \"" + ambiRel + "\"" : "");   // le contexte du mix est publié avec les phases
       if (!step("add " + paths)) return "KO\n" + log;
       string st = Git(mixes, "status --porcelain -- " + paths, out c);
-      if (st.Length == 0) { log.AppendLine("Aucune modification depuis la dernière publication : rien à envoyer."); return "OK\n" + log; }
-      if (!step("commit -m \"Phases " + mix + " (" + user + ")\" -- " + paths)) return "KO\n" + log;
-      if (!step("pull --rebase --autostash origin main")) return "KO\n" + log;
+      if (st.Length == 0) {   // rien de neuf : reste-t-il une publication enregistrée ici mais jamais arrivée sur GitHub (envoi coupé) ?
+        string nb = Git(mixes, "rev-list --count origin/main..HEAD -- " + paths, out c);
+        if (c == 0 && nb == "0") { log.AppendLine("Aucune modification depuis la dernière publication : rien à envoyer."); return "OK\n" + log; }
+        log.AppendLine("Reprise d'une publication qui n'avait pas pu être envoyée.");
+      } else if (!step("commit -m \"Phases " + mix + " (" + user + ")\" -- " + paths)) return "KO\n" + log;
+      if (!PullMix(mixes, mix + "/publish/" + user + "_", log)) return "KO\n" + log;
       if (!step("push origin HEAD")) return "KO\n" + log;
       log.AppendLine("Phases publiées : " + rel + (hasAmbi ? " (avec la carte d'ambisonie)" : ""));
       return "OK\n" + log;
@@ -266,7 +296,7 @@ public static class Srv {
       string mixes = Path.Combine(root, "mixes"), dir = Path.Combine(mixes, mix, "publish"); int c; string log = "";
       if (pull == "1") {
         string rem = Git(mixes, "remote get-url origin", out c); if (c != 0 || !Regex.IsMatch(rem, @"vicbess/MIX_Animadome(\.git)?$")) return "{\"error\":\"dépôt des mix inattendu\"}";
-        log = Git(mixes, "pull --rebase --autostash origin main", out c); if (c != 0) return "{\"error\":\"git pull impossible\",\"log\":" + Json(log) + "}";
+        var lg = new StringBuilder(); bool okP = PullMix(mixes, "", lg); log = lg.ToString(); if (!okP) return "{\"error\":\"git pull impossible\",\"log\":" + Json(log) + "}";
       }
       var sb = new StringBuilder("[");
       if (Directory.Exists(dir)) { var fs = Directory.GetFiles(dir, "*_phases.json"); Array.Sort(fs); foreach (var f in fs) { if (sb.Length > 1) sb.Append(","); sb.Append(Json(Path.GetFileName(f))); } }
@@ -456,7 +486,7 @@ public static class Srv {
     string title = a[0].Trim(), ext = a[1].Trim().ToLower(); double dur;
     if (!Regex.IsMatch(title, @"^[\p{L}\p{N} _\-'&+()]{1,40}$")) return "KO nom du mix : 1 à 40 caractères (lettres, chiffres, espaces, - _ ' & + ( ))";
     if (Array.IndexOf(new string[] { ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aif", ".aiff" }, ext) < 0) return "KO format audio non pris en charge";
-    if (!double.TryParse(a[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dur) || dur < 2 || dur > 6 * 3600) return "KO durée du fichier audio illisible";
+    if (!double.TryParse(a[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dur) || dur < 2) return "KO durée du fichier audio illisible"; if (dur >= 6000) return "KO mix trop long : 99 min 59 s au plus (les phases sont notées mm:ss)";
     var sb = new StringBuilder(); foreach (char ch in title.Normalize(NormalizationForm.FormD).ToLowerInvariant()) { if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_') sb.Append(ch); else if ((ch == ' ' || ch == '-') && sb.Length > 0 && sb[sb.Length - 1] != '-') sb.Append('-'); }
     string slug = sb.ToString().Trim('-'); if (slug.Length == 0) return "KO nom du mix sans lettre ni chiffre";
     lock (Lock) {
@@ -897,7 +927,8 @@ public static class Srv {
   }
   static void Handle(HttpListenerContext c, string root) {
     try {
-      string ap = c.Request.Url.AbsolutePath;
+      string ap = c.Request.Url.AbsolutePath, og = c.Request.Headers["Origin"];
+      if (c.Request.HttpMethod == "POST" && !string.IsNullOrEmpty(og) && og != "http://localhost:" + _port && og != "http://127.0.0.1:" + _port) { c.Response.StatusCode = 403; c.Response.Close(); return; }   // un autre site ouvert dans le navigateur ne peut ni écrire dans un mix ni parler à l'IA
       if (ap == "/api/ping" || ap == "/api/bye") { string wid = c.Request.QueryString["w"] ?? ""; if (Regex.IsMatch(wid, @"^[A-Za-z0-9]{4,40}$")) { lock (_wins) { if (ap == "/api/ping") { _wins[wid] = NowMs(); _winSeen = true; } else if (_wins.Remove(wid)) _lastGone = NowMs(); } } byte[] pb = Encoding.UTF8.GetBytes("ok"); c.Response.ContentType = "text/plain"; c.Response.OutputStream.Write(pb, 0, pb.Length); c.Response.Close(); return; }
       if (ap == "/api/quit") { string qr = (c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST") ? "KO" : "ok"; byte[] qb = Encoding.UTF8.GetBytes(qr); c.Response.OutputStream.Write(qb, 0, qb.Length); c.Response.Close(); if (qr == "ok") { new Thread(() => { Thread.Sleep(300); Environment.Exit(0); }).Start(); } return; }
       if (ap == "/api/ai-status") { bool aiAlive = _aiOn; try { string hb = Path.Combine(root, ".ai-alive"); if (!aiAlive && File.Exists(hb)) aiAlive = (DateTime.UtcNow - File.GetLastWriteTimeUtc(hb)).TotalSeconds < 90; } catch (Exception) { } byte[] aib = Encoding.UTF8.GetBytes(aiAlive ? "1" : "0"); c.Response.ContentType = "text/plain"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = aib.Length; c.Response.OutputStream.Write(aib, 0, aib.Length); c.Response.Close(); return; }   // une IA est « branchée » tant que le veilleur watch-requests.ps1 a donné signe de vie (fichier .ai-alive) il y a moins de 90 s
@@ -946,8 +977,8 @@ public static class Srv {
         c.Response.ContentType = Mime(full); c.Response.AddHeader("Accept-Ranges", "bytes");
         c.Response.AddHeader("Cache-Control", "no-cache");
         if (!string.IsNullOrEmpty(range) && range.StartsWith("bytes=")) {
-          var p = range.Substring(6).Split('-'); if (p[0] != "") start = long.Parse(p[0]); if (p.Length > 1 && p[1] != "") end = long.Parse(p[1]);
-          if (end >= len) end = len - 1; c.Response.StatusCode = 206;
+          var p = range.Substring(6).Split('-'); if (p[0] != "") { start = long.Parse(p[0]); if (p.Length > 1 && p[1] != "") end = long.Parse(p[1]); } else if (p.Length > 1 && p[1] != "") start = Math.Max(0, len - long.Parse(p[1]));   // « -N » : les N derniers octets
+          if (end >= len) end = len - 1; if (start > end) { c.Response.StatusCode = 416; c.Response.AddHeader("Content-Range", "bytes */" + len); c.Response.Close(); return; } c.Response.StatusCode = 206;
           c.Response.AddHeader("Content-Range", "bytes " + start + "-" + end + "/" + len);
         }
         long n = end - start + 1; c.Response.ContentLength64 = n; fs.Seek(start, SeekOrigin.Begin);

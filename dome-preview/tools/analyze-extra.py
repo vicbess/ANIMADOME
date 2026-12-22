@@ -42,6 +42,7 @@ y = load("other"); N, HOP = 2048, 512; hs = HOP / SR
 M = np.abs(librosa.stft(y, n_fft=N, hop_length=HOP))
 c = librosa.feature.spectral_centroid(S=M, sr=SR)[0]; r = librosa.feature.spectral_rolloff(S=M, sr=SR)[0]; fl = librosa.feature.spectral_flatness(S=M)[0]
 rms = librosa.feature.rms(S=M)[0]; active = 20 * np.log10(rms + 1e-6) > -50
+if not active.any(): active[:] = True   # stem muet : pas d'erreur, une courbe plate
 def z(x): m, s = x[active].mean(), x[active].std(); return (x - m) / (s + 1e-9)
 sc = (z(np.log(c + 1e-6)) + z(np.log(r + 1e-6)) + z(np.log(fl + 1e-6))) / 3
 k = int(1.0 / hs) | 1; sm = np.convolve(sc, np.ones(k) / k, 'same'); sm[~active] = sm[active].min()

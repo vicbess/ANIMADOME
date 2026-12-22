@@ -2500,7 +2500,7 @@ function applyDescriptif(d){
   EV = (d.events||[]).map(e => { const k=key(e.t), m = FXMAP.events[k]; /* instant réel : déplacé à la main sur la timeline (events-timing.json) > 'at' de fxmap > seconde notée dans le descriptif */ const on=(EVT[k]!==undefined)?EVT[k]:(m&&m.at!==undefined)?m.at:e.t; return { k, t:e.t, on, name:shortName(e.text), text:e.text, dur:m?m.dur:4, dur0:m?m.dur:4, span:(m&&m.span)||(m?m.dur:4), span0:(m&&m.span)||(m?m.dur:4), rush:m?m.rush:undefined, txtDur:Math.max(2, m?m.dur:0), fx:m?(Array.isArray(m.fx)?m.fx:[m.fx]).map(x=>Object.assign({},x,{t0:on})):[] }; });
   /* doublons d'events (Maj+clic sur la poignée) : mémorisés dans events-timing.json sous __dups = [{k:'02:21', on:142.3}] */
   (EVT.__dups||[]).forEach(dp=>{ const b=String(dp.k).startsWith('lib:')?evLibEvent(String(dp.k).slice(4),dp.on,dp.span):EV.find(e=>e.k===dp.k&&!e.isDup); if(!b) return; let c=Object.assign({},b,{ isDup:true, on:dp.on, fx:b.fx.map(f=>Object.assign({},f,{t0:dp.on})) }); if(dp.span&&b.span&&!b.isLib) evSetSpan(c,dp.span); if(dp.ov){ c.ov=dp.ov; c.fx.forEach(f=>Object.assign(f,dp.ov)); } if(dp.col) c.col=dp.col; c.cid=dp.cid!==undefined?dp.cid:String(dp.on); EV.push(c); });   /* dp.ov : réglages propres à cette copie (ex. couleur), enregistrés avec elle ; dp.cid : identifiant stable de la copie (anciennes copies : leur instant d'origine) */
-  ((window.LAYERS||{}).events||[]).forEach(dp=>{ const b=dp.name?(EV.find(e=>e.name===dp.name&&!e.isDup)||evLibEvent(dp.name,dp.on,dp.span)):(String(dp.k).startsWith('lib:')?evLibEvent(String(dp.k).slice(4),dp.on,dp.span):EV.find(e=>e.k===dp.k&&!e.isDup)); if(!b) return; const c=Object.assign({},b,{ isDup:true, auto:true, why:dp.why, on:dp.on, fx:b.fx.map(f=>Object.assign({},f,{t0:dp.on})) }); if(dp.span&&b.span&&!b.isLib) evSetSpan(c,dp.span); if(dp.ov){ c.ov=dp.ov; c.fx.forEach(f=>Object.assign(f,dp.ov)); } if(dp.col) c.col=dp.col; c.cid=String(dp.on); EV.push(c); });   /* events ajoutés par la passe automatique (layers.js) : jamais enregistrés dans events-timing.json */
+  const aOff=new Set(EVT.__autoOff||[]); ((window.LAYERS||{}).events||[]).forEach(dp=>{ const b=dp.name?(EV.find(e=>e.name===dp.name&&!e.isDup)||evLibEvent(dp.name,dp.on,dp.span)):(String(dp.k).startsWith('lib:')?evLibEvent(String(dp.k).slice(4),dp.on,dp.span):EV.find(e=>e.k===dp.k&&!e.isDup)); if(!b||aOff.has(b.k+'@'+dp.on)) return; const c=Object.assign({},b,{ isDup:true, auto:true, aid:b.k+'@'+dp.on, why:dp.why, on:dp.on, fx:b.fx.map(f=>Object.assign({},f,{t0:dp.on})) }); if(dp.span&&b.span&&!b.isLib) evSetSpan(c,dp.span); if(dp.ov){ c.ov=dp.ov; c.fx.forEach(f=>Object.assign(f,dp.ov)); } if(dp.col) c.col=dp.col; c.cid=String(dp.on); EV.push(c); });   /* events ajoutés par la passe automatique (layers.js) : jamais enregistrés dans events-timing.json, sauf modifiés à la main (voir evOwn) */
   Object.keys(EVT.__spans||{}).forEach(k=>{ const b=EV.find(e=>e.k===k&&!e.isDup); if(b&&b.span) evSetSpan(b,EVT.__spans[k]); });   /* durées étirées à la main sur la timeline */
   EVREM=[]; (EVT.__removed||[]).forEach(k=>{ const i=EV.findIndex(e=>e.k===k&&!e.isDup); if(i>=0){ EVREM.push(EV[i]); EV.splice(i,1); } });   /* events d'origine supprimés à la main */
   shownPhase=-1; shownSub=null; updateTitleGradient(); setTimeout(computePhaseColors,80); if(eventView) eventBankRefresh(); if(window.aniHist) aniHist.rebase();
@@ -2509,7 +2509,8 @@ let EVT={}, EVREM=[];   /* EVREM : events d'origine supprimés à la main (cach�
 /* nom ultra-court affiché sous la barre d'un event : texte avant « : », sans les petits mots (de, la, le...), 2 mots max, collés avec majuscules, 18 caractères max. Ex. « Cri de corbeau » -> « CriCorbeau » */
 function shortName(txt){ const STOP=new Set(['de','du','des','la','le','les','un','une','l','d','et','à','au','aux','en']), t=String(txt||'').split(/\s*[:–—]\s*/)[0].trim();
   let w=t.split(/[\s'’]+/).filter(x=>x&&!STOP.has(x.toLowerCase())); if(!w.length) w=t.split(/\s+/).filter(Boolean); const s=w.slice(0,2).map(x=>x.charAt(0).toUpperCase()+x.slice(1)).join(''); return s.length>18?s.slice(0,18):s; }
-function loadEvt(){ return fetch(mixPath('events-timing.json')+'?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():{}).catch(()=>({})).then(o=>{ EVT=o||{}; return loadCurves(); }); }
+let EVSEQ=0, EVPEND=0;   /* une relecture commencée avant la fin d'un enregistrement rapporterait l'ancien état : elle est ignorée */
+function loadEvt(){ const sq=EVSEQ, pd=EVPEND; return fetch(mixPath('events-timing.json')+'?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():{}).catch(()=>({})).then(o=>{ if(sq===EVSEQ&&!pd) EVT=o||{}; return loadCurves(); }); }
 function loadDescriptif(){ return loadEvt().then(()=>fetch(mixPath('descriptif.json')+'?'+Date.now(),{cache:'no-store'})).then(r=>r.text()).then(txt=>{ const neuf=txt!==lastTxt; if(neuf){ lastTxt=txt; applyDescriptif(JSON.parse(txt.replace(/^﻿/,''))); } loadAnimOk(neuf); }).catch(()=>{}); }
 
 function phaseAt(t){ for(let i=0;i<PH.length;i++) if(t>=PH[i].start && t<PH[i].end) return i; return Math.max(0,PH.length-1); }
@@ -2563,7 +2564,7 @@ function hslApply(hs){ const [dh,sm,sa]=hs, N=LED.length;   /* ce que l'effet vi
     const mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn; let h=0; if(d>0){ h=mx===r?((g-b)/d+(g<b?6:0)):mx===g?((b-r)/d+2):((r-g)/d+4); } h=((h*60+dh)%360+360)%360/60;
     const s=Math.min(1,(mx>0?d/mx:0)*sm+sa), v=mx, c=v*s, x=c*(1-Math.abs(h%2-1)), m=v-c; let R=0,G=0,B=0; if(h<1){ R=c;G=x; } else if(h<2){ R=x;G=c; } else if(h<3){ G=c;B=x; } else if(h<4){ G=x;B=c; } else if(h<5){ R=x;B=c; } else { R=c;B=x; }
     buf[i]=_hslPre[i]+R+m; buf[i+1]=_hslPre[i+1]+G+m; buf[i+2]=_hslPre[i+2]+B+m; } }
-function curveSave(){ CURVE_N=Object.keys(CURVES).length; if(window.aniHist) aniHist.change(); try{ fetch('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name=curves.json&backup=curves-session',{ method:'POST', headers:{ 'X-Animadome':'1' }, body:JSON.stringify(CURVES) }).catch(()=>{}); }catch(e){} }
+function curveSave(){ CURVE_N=Object.keys(CURVES).length; if(window.aniHist) aniHist.change(); try{ fetch('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name=curves.json&backup=curves-session',{ method:'POST', headers:{ 'X-Animadome':'1' }, body:JSON.stringify(CURVES) }).then(r=>{ if(!r.ok) saveKo(); },saveKo); }catch(e){} }
 let _curvesLoaded=false;   /* chargé UNE fois : loadEvt() tourne en boucle et écraserait les courbes en cours d'édition */
 function loadCurves(){ if(_curvesLoaded) return Promise.resolve(); _curvesLoaded=true; return fetch(mixPath('curves.json')+'?'+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():{}).catch(()=>({})).then(o=>{ CURVES=(o&&typeof o==='object'&&!Array.isArray(o))?o:{}; CURVE_N=Object.keys(CURVES).length; }); }
 const BASEADD=new Map(), MODIDX=new Map();
@@ -2940,7 +2941,7 @@ function evWarp(e,f,t){ if(!e.span0||!e.span||Math.abs(e.span-e.span0)<.001||evN
   if(e.span>e.span0&&(EV_REPEAT.test(f.n)||e.span0<=1.2)){ const n=Math.max(1,Math.round(e.span/e.span0)), P=e.span/n, k=Math.min(n-1,Math.max(0,Math.floor((t-e.on)/P))); return t-k*P; }
   return e.on+(t-e.on)*e.span0/e.span; }
 /* bande d'un event = durée de l'action (span) + queue : la bande, la courbe de luminosité et la poignée de fin vont jusqu'au bout de la queue ; la poignée règle la durée en gardant la queue */
-const evEnd=e=>e.on+Math.max(e.span||0,e.dur||0), evTail=e=>Math.max(0,(e.dur||e.span||0)-(e.span||0));
+const evEnd=e=>e.on+Math.max(e.span||0,e.dur||0);
 function evSpanForEnd(e,D){ const s0=e.span0||e.span||1, d0=e.dur0||e.dur||s0; return D>=d0?D*s0/d0:D-(d0-s0); }   /* durée (span) pour que la FIN de la bande tombe en D : suit evSetSpan (queue constante, puis proportionnelle) */
 function evSetSpan(e,ns){ const old=e.span||0, tail=(e.dur0&&e.span0)?Math.max(0,e.dur0-e.span0):Math.max(0,(e.dur||old)-old); e.span=ns; e.dur=(e.dur0&&e.span0)?Math.max(ns+tail,e.dur0*ns/e.span0):ns+tail; e.fx.forEach(f=>{ if('span' in f) f.span=ns; if(f.n==='Noir') f.hold=Math.max(.05,ns-.05); }); }
 /* Bibliothèque d'events issue de la bibliothèque BANK : chaque animation est un TYPE d'event (nom UNIQUE = nom de l'animation, appelable par ce nom dans un prompt), rangé dans une catégorie (FXMAP.eventCategory : Volcano / Geometric / Basics). Un type de bibliothèque n'existe sur la timeline qu'une fois ajouté avec « + Ajouter ». */
@@ -3097,7 +3098,7 @@ function syncTabs(){ const lg=!!document.querySelector('.side.logmode'); documen
   document.getElementById('tabLog').onclick=()=>{ document.getElementById('tabDesc').click(); if(window.geoSetView&&side.classList.contains('geomode')) geoSetView(false); setLog(true); };   /* « DESCRIPTIF » d'abord : referme Ambisonie, DL YouTube, Event Bank */
   new MutationObserver(()=>{ if(side.classList.contains('logmode')&&['eventmode','geomode','ambimode','ytmode'].some(c=>side.classList.contains(c))) setLog(false); }).observe(side,{ attributes:true, attributeFilter:['class'] }); })();
 /* ---------- Rendu du dôme ---------- */
-let showNum=false, lastFx='';
+let showNum=false;
 /* ---------- Pipette : en Vue Anim, survoler une LED allumée affiche son code RGB (valeur réellement dessinée) ; au-dessus du noir / d'une LED éteinte, rien ---------- */
 const pickTip=(function(){ const d=document.createElement('div'); d.id='pickTip'; d.hidden=true; (document.querySelector('.domewrap')||document.body).appendChild(d); d.style.cssText='position:absolute;right:1.5%;bottom:1.5%;z-index:3;pointer-events:none;background:rgba(14,14,20,.94);border:1px solid #4a4a62;border-radius:6px;padding:4px 8px 4px 6px;font:600 12px/1.3 ui-monospace,Consolas,monospace;color:#e8e8f0;display:flex;align-items:center;gap:7px;white-space:nowrap'; d.innerHTML='<i style="width:14px;height:14px;border-radius:3px;border:1px solid #888;display:inline-block"></i><span>RGB — — —</span>'; d.hidden=false; return d; })();
 const pickIdle=()=>{ pickTip.firstChild.style.background='transparent'; pickTip.lastChild.textContent='RGB — — —'; };   /* le cadre reste affiché (Vue Anim 2D) ; sans LED allumée sous la souris, il montre des tirets */
@@ -3312,7 +3313,8 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
   /* span publié seulement s'il vient de fxmap.js ou a été étiré à la main : un event sans durée définie garde le même hash qu'avant (sinon toutes les phases deviendraient « modifiées ») */
   const spOut=e=>{ const d=(FXMAP.events||{})[e.k]; return ((d&&d.span!==undefined)||(e.span0&&Math.abs((e.span||0)-e.span0)>.001)||e.isLib)?(e.span===undefined||e.span===null?undefined:+(+e.span).toFixed(3)):undefined; };
   /* animations automatiques de la phase (layers.js) : effets de base ajoutés, variations d'intensité, events (feuilles mortes…) ; publiées avec elle, sans leur identifiant (recréé à la récupération) */
-  const layOut=p=>{ const nu=x=>{ const o=Object.assign({},x); delete o.id; return o; }, inP=x=>x.on>=p.start-1e-6&&x.on<p.end-1e-6, o={ base:(LAYERS.base||[]).filter(x=>x.ph===p.start).map(nu), mods:(LAYERS.mods||[]).filter(x=>x.ph===p.start).map(nu), events:(LAYERS.events||[]).filter(inP).map(nu) }, cv={};
+  const autoGone=x=>{ const A=EVT.__autoOff; return !!(A&&A.length)&&!EV.some(e=>e.auto&&e.on===x.on&&(x.name?e.name===x.name:e.k===x.k)); };   /* event automatique déplacé ou supprimé à la main : il part comme event de l'auteur, ou pas du tout */
+  const layOut=p=>{ const nu=x=>{ const o=Object.assign({},x); delete o.id; return o; }, inP=x=>x.on>=p.start-1e-6&&x.on<p.end-1e-6, o={ base:(LAYERS.base||[]).filter(x=>x.ph===p.start).map(nu), mods:(LAYERS.mods||[]).filter(x=>x.ph===p.start).map(nu), events:(LAYERS.events||[]).filter(x=>inP(x)&&!autoGone(x)).map(nu) }, cv={};
     EV.filter(e=>e.auto&&inP(e)).forEach(e=>{ const k=evCKey(e); if(CURVES[k]&&CURVES[k].length) cv[k]=CURVES[k]; }); if(Object.keys(cv).length) o.curves=cv; Object.keys(o).forEach(k=>{ if(Array.isArray(o[k])&&!o[k].length) delete o[k]; }); return Object.keys(o).length?o:null; };
   async function buildPackage(user){
     const blocks=await readDescriptifBlocks(); const phases=[];
@@ -3325,7 +3327,7 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
       const content=Object.assign({ start:p.start, end:p.end, title:p.title, descriptif:blocks[p.start]||'', fx:(FXMAP.phases||{})[mmss(p.start)]||null, events:evs },Object.keys(cvs).length?{ curves:cvs }:{});
       const h0=h53(JSON.stringify(content)), ly=layOut(p); if(ly) content.layers=ly;
       phases.push(Object.defineProperty(Object.assign({ id:ID(p.start), num:p.num, version:1, hash:ly?h53(JSON.stringify(content)):h0 },content),'hash0',{ value:h0 })); });   /* hash0 : sans les animations automatiques, pour comparer avec une publication d'avant la 3.1.0 */
-    let prev=null; try{ const r=await fetch(mixPath('publish/'+user+'_phases.json')+'?'+Date.now()); if(r.ok) prev=await r.json(); }catch(e){}
+    let prev=null; if(user) try{ const r=await fetch(mixPath('publish/'+user+'_phases.json')+'?'+Date.now()); if(r.ok) prev=await r.json(); }catch(e){}
     const pm={}, prevNum=!!(prev&&prev.phases&&prev.phases.some(p=>p.num!==undefined)); if(prev&&prev.phases) prev.phases.forEach(p=>{ pm[p.id]=p; if(p.num!==undefined) pm['n'+p.num]=p; }); const stat={ nouveau:[], modifie:[], inchange:[] };
     phases.forEach((p,i)=>{ const o=prevNum?pm['n'+p.num]:pm[p.id]; if(!o){ p.version=1; stat.nouveau.push(phLab(i)); } else if(o.hash===p.hash){ p.version=o.version; stat.inchange.push(phLab(i)); } else { p.version=(o.version||1)+1; stat.modifie.push(phLab(i)); } });
     return { pack:{ format:1, layers:1, mix:MIX.slug, user, publishedAt:new Date().toISOString(), toolVersion:window.TOOL_VERSION||'', audio:MIX.audio, duration:(typeof DUR!=='undefined'?DUR:null), style:window.mixStyle?await window.mixStyle.get():undefined, phases }, stat, hadPrev:!!prev }; }
@@ -3424,7 +3426,7 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
   function editFxmap(txt,pk,rmKeys){ txt=txt.replace(/\r\n/g,'\n').replace(/\n  events: \{\s*\},?\s*\n\};/,'\n  events: {\n  },\n};');   /* mix sans event écrit dans fxmap.js (« events: {} ») */
     const A='\n  phases: {\n', B='\n  events: {\n', ps=txt.indexOf(A), pe=txt.indexOf('\n  },\n',ps), es=txt.indexOf(B), ee=txt.indexOf('\n  },\n};',es); if(ps<0||pe<0||es<0||ee<0) throw new Error('structure de fxmap.js inattendue');
     let phases=txt.slice(ps+A.length,pe), events=txt.slice(es+B.length,ee); const key=P0=>P0;
-    if(pk.fx){ const k=pk.__key, re=new RegExp('^\\s*"'+k+'": \\{.*$','m'); if(re.test(phases)) phases=phases.replace(re,()=>'    "'+k+'": '+JSON.stringify(pk.fx)+','); }
+    if(pk.fx){ const k=pk.__key, re=new RegExp('^\\s*"'+k+'": \\{.*$','m'); const ln='    "'+k+'": '+JSON.stringify(pk.fx)+','; if(re.test(phases)) phases=phases.replace(re,()=>ln); else { const p0=phases.replace(/\s+$/,''); phases=p0+(p0&&!/[,\/]$/.test(p0)?',':'')+'\n'+ln; } }   /* phase encore sans effets ici : son entrée est ajoutée */
     const ev=events.split('\n').filter(l=>{ const m=/^\s*"(\d{2}:\d{2})": \{/.exec(l); return !(m&&rmKeys.includes(m[1])); });
     pk.events.filter(x=>!x.dup&&!x.lib&&x.def).forEach(x=>{ ev.push('    "'+x.k+'": '+JSON.stringify(x.def)+','); });
     return txt.slice(0,ps+A.length)+phases+txt.slice(pe,es+B.length)+ev.join('\n')+txt.slice(ee); }
@@ -3433,6 +3435,7 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
     rmKeys.forEach(k=>{ delete o[k]; if(o.__spans) delete o.__spans[k]; }); o.__dups=(o.__dups||[]).filter(d=>!(d.on>=lo&&d.on<hi));
     pk.events.forEach(e=>{ if(e.dup||e.lib){ const d={ k:e.k, on:e.on }; if(e.span!==undefined) d.span=e.span; if(e.ov) d.ov=e.ov; if(e.col) d.col=e.col; if(e.cid!==undefined) d.cid=e.cid; o.__dups.push(d); }
       else { o[e.k]=e.on; if(e.span&&e.def&&e.def.span&&Math.abs(e.span-e.def.span)>.001){ o.__spans=o.__spans||{}; o.__spans[e.k]=e.span; } } });
+    if(o.__autoOff&&!pk.vieux){ o.__autoOff=o.__autoOff.filter(k=>{ const t=+k.slice(k.lastIndexOf('@')+1); return !(t>=lo&&t<hi); }); if(!o.__autoOff.length) delete o.__autoOff; }   /* les events automatiques de la version reçue remplacent ceux d'ici */
     if(!o.__dups.length) delete o.__dups; if(o.__spans&&!Object.keys(o.__spans).length) delete o.__spans; if(o.__removed){ o.__removed=o.__removed.filter(k=>!pkgBase.includes(k)); if(!o.__removed.length) delete o.__removed; }
     return JSON.stringify(o); }
   /* fenêtre de confirmation indépendante (ne ferme pas la fenêtre « Update phase » dessous) */
@@ -3581,6 +3584,9 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
   function memReload(files){ if(files['curves.json']){ try{ CURVES=JSON.parse(files['curves.json'])||{}; CURVE_N=Object.keys(CURVES).length; }catch(e){} }
     if(files['fxmap.js']){ const w={}; new Function('window',files['fxmap.js'])(w); if(w.FXMAP&&w.FXMAP.phases) FXMAP.phases=w.FXMAP.phases; }
     if(files['layers.js']){ const a=files['layers.js'].indexOf('{'), b=files['layers.js'].lastIndexOf('}'), o=JSON.parse(files['layers.js'].slice(a,b+1)); LAYERS.base=o.base||[]; LAYERS.mods=o.mods||[]; layersIndex(); } }
+  /* ce qui est rangé par début de phase (« f<début>|nom ») : courbes d'animation et interrupteurs ⏻ ; copié sous le nouveau début (interrupteurs : l'ancien reste, pour « Annuler ») */
+  function phKeysCopy(cv,a,b,cut){ const pre='f'+a+'|'; let ch=false; Object.keys(cv).forEach(k=>{ if(k.startsWith(pre)){ cv['f'+b+'|'+k.slice(pre.length)]=JSON.parse(JSON.stringify(cv[k])); if(cut) delete cv[k]; ch=true; } }); return ch; }
+  function phOffCopy(a,b){ const pre='f'+a+'|'; let ch=false; [...OFFSET].forEach(k=>{ if(k.startsWith(pre)){ OFFSET.add('f'+b+'|'+k.slice(pre.length)); ch=true; } }); if(ch) saveOff(); if(staleGet().has(a)) staleSet(b,true); }
   async function refreshUntil(cond){ for(let k=0;k<24;k++){ await sleep(k?600:900); await loadDescriptif(); if(cond()) return true; } return false; }
 
   /* ----- fenêtres d'avis et bulle avec « Annuler » ----- */
@@ -3612,10 +3618,10 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
       files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxRetime(blk,mmss(A.start),anch); return fxRetime(blk,mmss(tOld),anch,mmss(tNew)); });   /* les effets des deux phases suivent la nouvelle limite */
       const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ o.base.concat(o.mods).forEach(x=>{ if(x.ph===A.start) retime(x,anch); else if(x.ph===tOld){ retime(x,anch); x.ph=tNew; } }); });
       const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); planKey(o,String(A.start),v=>retime(v,anch)); if(o[String(tOld)]!==undefined){ retime(o[String(tOld)],anch); o[String(tNew)]=o[String(tOld)]; delete o[String(tOld)]; } files['layers-plan.json']=JSON.stringify(o,null,1); }
-      { const cv=Object.assign({},CURVES), pre='f'+tOld+'|'; let ch=false; Object.keys(cv).forEach(k=>{ if(k.startsWith(pre)){ cv['f'+tNew+'|'+k.slice(pre.length)]=cv[k]; delete cv[k]; ch=true; } }); if(ch) files['curves.json']=JSON.stringify(cv); }   /* les courbes d'animation de la phase B suivent son nouveau début (clé « f<début>|nom ») */
+      { const cv=Object.assign({},CURVES); if(phKeysCopy(cv,tOld,tNew,true)) files['curves.json']=JSON.stringify(cv); }   /* les courbes d'animation de la phase B suivent son nouveau début (clé « f<début>|nom ») */
       const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)) throw new Error('le nombre de phases changerait, rien n’a été modifié');
       validate(files); await saveAll(files,bid); memReload(files);
-      const ok=await refreshUntil(()=>PH[i]&&PH[i].start===tNew);
+      phOffCopy(tOld,tNew); const ok=await refreshUntil(()=>PH[i]&&PH[i].start===tNew);
       toast(ok?('Séparateur des phases <b>'+esc(phLab(i-1))+'</b> et <b>'+esc(phLab(i))+'</b> : '+mmss(tOld)+' → <b>'+mmss(tNew)+'</b>. Les effets (début / fin d’évolution, fenêtres) suivent la nouvelle limite ; les events n’ont pas bougé.'):'Séparateur déplacé : recharge la page (F5) pour tout voir à jour.',bid);
     }catch(e){ toast('Déplacement impossible : '+esc(e.message||e)); } finally{ busy=false; window.phDragState=null; } }
 
@@ -3636,9 +3642,10 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
       files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxCopy(blk,mmss(P.start),mmss(t)); blk=fxRetime(blk,mmss(P.start),aP); return fxRetime(blk,mmss(t),aN); });   /* la phase d'origine se termine à t ; la nouvelle recopie ses effets, recalés sur sa propre durée */
       const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ const cl=[]; ['base','mods'].forEach(k=>{ o[k].forEach(x=>{ if(x.ph!==P.start) return; const keep=k==='base'?(!x.win||x.win.some(w=>w[1]>t)):(x.t1>t); if(keep){ const c=JSON.parse(JSON.stringify(x)); c.ph=t; if(k==='mods') c.id=(x.id||'m')+'_'+t; retime(c,aN); cl.push([k,c]); } retime(x,aP); }); }); cl.forEach(([k,c])=>o[k].push(c)); });
       const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); planKey(o,String(P.start),v=>retime(v,aP)); files['layers-plan.json']=JSON.stringify(o,null,1); }
+      { const cv=Object.assign({},CURVES); if(phKeysCopy(cv,P.start,t)) files['curves.json']=JSON.stringify(cv); }   /* les courbes des effets recopiés continuent dans la nouvelle phase */
       const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)+1) throw new Error('le descriptif obtenu est incohérent, rien n’a été modifié');
       validate(files); await saveAll(files,bid); memReload(files);
-      const ok=await refreshUntil(()=>PH.length===n0+1); const j=PH.findIndex(p=>p.start===t);
+      phOffCopy(P.start,t); const ok=await refreshUntil(()=>PH.length===n0+1); const j=PH.findIndex(p=>p.start===t);
       toast((ok&&j>=0?('Nouvelle phase <b>'+esc(phLab(j))+'</b> à '+mmss(t)+'. Elle recopie les effets de la phase '+esc(phLab(i))+', et les deux phases ont des effets recalés sur leur nouvelle durée : <b>l’image change donc à cet endroit</b> (les events n’ont pas bougé).'):'Phase insérée : recharge la page (F5) pour tout voir à jour.')+(notes.length?'<br>'+notes.join('<br>'):''),bid);
     }catch(e){ toast('Insertion impossible : '+esc(e.message||e)); } finally{ busy=false; } }
 
@@ -3658,8 +3665,10 @@ window.VIEW3={ get:()=>[view3d,cam3,yaw3,pitch3,fov3,oy3,op3,dist3], set:a=>{ [v
       files['fxmap.js']=fxApply(await getTxt('fxmap.js'),blk=>{ blk=fxRemove(blk,mmss(D.start)); return fxRetime(blk,mmss(N.start),anch,first?mmss(D.start):undefined); });
       const lj=await getTxt('layers.js',true); if(lj) files['layers.js']=layersApply(lj,o=>{ ['base','mods'].forEach(k=>{ o[k]=o[k].filter(x=>x.ph!==D.start); }); o.base.concat(o.mods).forEach(x=>{ if(x.ph===N.start){ retime(x,anch); if(first) x.ph=D.start; } }); });
       const lp=await getTxt('layers-plan.json',true); if(lp){ const o=JSON.parse(lp); delete o[String(D.start)]; planKey(o,String(N.start),v=>retime(v,anch)); if(first&&o[String(N.start)]!==undefined){ o[String(D.start)]=o[String(N.start)]; delete o[String(N.start)]; } files['layers-plan.json']=JSON.stringify(o,null,1); }
+      { const cv=Object.assign({},CURVES), pre='f'+D.start+'|'; let ch=false; Object.keys(cv).forEach(k=>{ if(k.startsWith(pre)){ delete cv[k]; ch=true; } }); if(first&&phKeysCopy(cv,N.start,D.start,true)) ch=true; if(ch) files['curves.json']=JSON.stringify(cv); }   /* courbes de la phase supprimée : retirées ; celles de la suivante suivent son nouveau début */
       const nh=s=>(s.match(/^\[\d{1,2}:\d{2}\s*=>/gm)||[]).length; if(nh(files[MIX.descriptif])!==nh(txt)-1) throw new Error('le descriptif obtenu est incohérent, rien n’a été modifié');
       validate(files); await saveAll(files,bid); memReload(files);
+      { const pre='f'+D.start+'|'; [...OFFSET].forEach(k=>{ if(k.startsWith(pre)) OFFSET.delete(k); }); saveOff(); staleSet(D.start,false); if(first) phOffCopy(N.start,D.start); }
       try{ phOverride=null; phZoom=null; }catch(x){}
       const done=await refreshUntil(()=>PH.length===n0-1);
       toast(done?('Phase <b>'+esc(D.num)+'</b> supprimée (son numéro reste réservé). '+(first?'La phase suivante':'La phase précédente')+' reprend sa durée et ses effets la suivent ; les events n’ont pas bougé.'):'Phase supprimée : recharge la page (F5) pour tout voir à jour.');
@@ -3992,7 +4001,7 @@ function setJournalChips(act,p,t){
       if(_hvKey===x.layer+'|'+x.name) c.classList.add('hv');   /* le chip vient d'être reconstruit sous la souris (on/off) : ses boutons restent affichés jusqu'au prochain mouvement hors de lui */
       rc.appendChild(c); }); }); }
 /* ---------- Texte lié à la timeline ---------- */
-let shownPhase=-1, shownSub=null, shownEv=null;
+let shownPhase=-1, shownSub=null;
 function updateText(t){
   if(!PH.length || editing) return; const i=phaseAt(t), p=PH[i];
   if(i!==shownPhase){ shownPhase=i;
@@ -4111,17 +4120,20 @@ tl.addEventListener('wheel',ev=>{ ev.preventDefault(); if(!PH.length) return; if
   else zoomWin=(ns>=DUR*.92)?null:place(ns);
   saveUI(); },{passive:false});
 let selFx=null;   /* effet choisi dans le journal : { name, range:[début,fin], color, layer } surligné dans la timeline */
-let dragOff=0, dragEv=null, resizeEv=null, selEv=null, dragX0=0, dragMoved=false, lbRects=[];   /* selEv : event sélectionné (clic sur sa tirette) : sa poignée de fin apparaît, Suppr le supprime */
+let dragOff=0, dragOn0=0, dragEv=null, resizeEv=null, selEv=null, dragX0=0, dragMoved=false, lbRects=[];   /* selEv : event sélectionné (clic sur sa tirette) : sa poignée de fin apparaît, Suppr le supprime */
 /* events saisissables : Vue Phase, ou Vue Piste zoomée au maximum (fenêtre ≤ 90 s) ; en Vue Piste plus large, les barres sont trop serrées pour être déplacées */
 const evEditable=()=>phaseView||(!!zoomWin&&(VW1-VW0)<=90);
 function evNear(ev){ if(!evEditable()||!LAYER_ON.evt) return null;   /* couche Events décochée : invisible donc insaisissable */
   const r=tl.getBoundingClientRect();   /* clic sur la barre d'un event (à 7 px près, sur toute sa hauteur) : sélection ; ailleurs un clic positionne la lecture */
   let best=null,bd=7; for(const e of EV){ const px=r.left+((e.on-VW0)/(VW1-VW0))*r.width, d=Math.abs(ev.clientX-px); if(d<=bd){ bd=d; best=e; } } return best; }   /* à égalité, le dernier (un doublon) est saisi */
 function evEndNear(ev){ const e=selEv; if(!phaseView||!LAYER_ON.evt||!e||!e.span||EV.indexOf(e)<0) return null; const r=tl.getBoundingClientRect(), cy=(ev.clientY-r.top)*(tl.height/r.height); if(cy<tl.height-65) return null; const px=r.left+((evEnd(e)-VW0)/(VW1-VW0))*r.width; return Math.abs(ev.clientX-px)<=10?e:null; }   /* la poignée de fin n'existe que pour l'event sélectionné */
-function evRemove(e){ const i=EV.indexOf(e); if(i<0) return; if(!e.isDup){ EVT.__removed=(EVT.__removed||[]).concat(e.k); EVREM.push(e); } EV.splice(i,1); if(selEv===e) selEv=null; saveEvt(); }   /* copie : supprimée ; event d'origine : caché (EVT.__removed) mais gardé comme modèle dans la banque */
+/* event de la passe automatique (layers.js) changé à la main (déplacé, étiré, supprimé) : il devient un event de l'auteur, enregistré dans events-timing.json, et EVT.__autoOff note l'automatique (« clé@instant ») pour qu'il ne revienne pas au rechargement */
+function evOwn(e){ if(!e.auto) return; const L=EVT.__autoOff||(EVT.__autoOff=[]); if(e.aid&&!L.includes(e.aid)) L.push(e.aid); delete e.auto; delete e.aid; delete e.why; }
+function evRemove(e){ const i=EV.indexOf(e); if(i<0) return; evOwn(e); if(!e.isDup){ EVT.__removed=(EVT.__removed||[]).concat(e.k); EVREM.push(e); } EV.splice(i,1); if(selEv===e) selEv=null; saveEvt(); }   /* copie : supprimée ; event d'origine : caché (EVT.__removed) mais gardé comme modèle dans la banque */
 addEventListener('keydown',ev=>{ if((ev.key==='Delete'||ev.key==='Backspace')&&selEv&&!ev.ctrlKey&&!ev.metaKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||'')&&!(document.activeElement&&document.activeElement.isContentEditable)){ ev.preventDefault(); evRemove(selEv); } });
-function evtState(){ const o={}, cats=EVT.__cats, sp={}, rem=EVT.__removed; EV.forEach(e=>{ if(e.isDup) return; if(e.on!==e.t||EVT[e.k]!==undefined) o[e.k]=e.on; if(e.span&&e.span0&&Math.abs(e.span-e.span0)>.001) sp[e.k]=+e.span.toFixed(2); }); if(Object.keys(sp).length) o.__spans=sp; const dups=EV.filter(e=>e.isDup&&!e.auto).map(e=>{ const o2={k:e.k,on:e.on,span:e.span}; if(e.ov) o2.ov=e.ov; if(e.col) o2.col=e.col; if(e.cid!==undefined) o2.cid=e.cid; return o2; }); if(dups.length) o.__dups=dups; if(cats&&Object.keys(cats).length) o.__cats=cats; if(rem&&rem.length) o.__removed=rem; return o; }
-function saveEvt(){ const o=evtState(); EVT=o; if(window.aniHist) aniHist.change(); fetch('/api/event-time?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(o)}).catch(()=>{}); if(eventView) eventBankRefresh(); }
+function evtState(){ const o={}, cats=EVT.__cats, sp={}, rem=EVT.__removed; EV.forEach(e=>{ if(e.isDup) return; if(e.on!==e.t||EVT[e.k]!==undefined) o[e.k]=e.on; if(e.span&&e.span0&&Math.abs(e.span-e.span0)>.001) sp[e.k]=+e.span.toFixed(2); }); if(Object.keys(sp).length) o.__spans=sp; const dups=EV.filter(e=>e.isDup&&!e.auto).map(e=>{ const o2={k:e.k,on:e.on,span:e.span}; if(e.ov) o2.ov=e.ov; if(e.col) o2.col=e.col; if(e.cid!==undefined) o2.cid=e.cid; return o2; }); if(dups.length) o.__dups=dups; if(cats&&Object.keys(cats).length) o.__cats=cats; if(rem&&rem.length) o.__removed=rem; const ao=EVT.__autoOff; if(ao&&ao.length) o.__autoOff=ao; return o; }
+const saveKo=()=>setSave('⚠ non enregistré : serveur arrêté (relance RUN_ANIMADOME)','err');
+function saveEvt(){ const o=evtState(); EVT=o; if(window.aniHist) aniHist.change(); EVSEQ++; EVPEND++; fetch('/api/event-time?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(o)}).then(r=>{ if(!r.ok) saveKo(); },saveKo).finally(()=>{ EVPEND--; EVSEQ++; }); if(eventView) eventBankRefresh(); }
 /* ---------- Annuler (Ctrl+Z) / rétablir (Ctrl+Y ou Ctrl+Maj+Z) les events (déplacer, étirer, dupliquer, supprimer, ajouter, couleur) et les courbes d'animation. Ni les interrupteurs ⏻ ni les phases (choix de l'auteur).
    Historique léger : 30 pas, gardé dans sessionStorage (survit à un rechargement, disparaît avec l'onglet). Un pas = events + courbes avant et après ; il n'est rejoué que si l'état actuel est bien celui attendu (sinon les fichiers ont été changés ailleurs : on n'écrase rien). ---------- */
 (function(){
@@ -4148,7 +4160,7 @@ function saveEvt(){ const o=evtState(); EVT=o; if(window.aniHist) aniHist.change
       if(want.cur!==cur.cur) await post('/api/save-mixfile?mix='+encodeURIComponent(MIX.slug)+'&name=curves.json&backup=curves-session',want.cur);
       from.pop(); to.push(e); keep();
       CURVES=JSON.parse(want.cur); CURVE_N=Object.keys(CURVES).length;
-      const pn=document.getElementById('cvPanel'); if(pn) pn.remove(); selEv=null; selFx=null; EVT=JSON.parse(want.evt); lastTxt=''; await loadDescriptif(); last=snap();
+      const pn=document.getElementById('cvPanel'); if(pn) pn.remove(); selEv=null; selFx=null; EVT=JSON.parse(want.evt); EVSEQ++; lastTxt=''; await loadDescriptif(); last=snap();
       say(back?'Annulé':'Rétabli');
     }catch(x){ say((back?'Annulation':'Rétablissement')+' impossible : '+(x.message||x)); } finally{ busy=false; } }
   addEventListener('keydown',ev=>{ if(!(ev.ctrlKey||ev.metaKey)||ev.altKey) return; const k=String(ev.key).toLowerCase(), back=k==='z'&&!ev.shiftKey, redo=(k==='y'&&!ev.shiftKey)||(k==='z'&&ev.shiftKey); if(!back&&!redo) return; const t=ev.target;
@@ -4163,10 +4175,10 @@ tl.addEventListener('pointerdown',ev=>{
   const eN=evNear(ev), e=eN||evLabelAt(ev), ee=evEndNear(ev); dragOff=0; if(e&&!eN){ const rl=tl.getBoundingClientRect(); dragOff=e.on-(VW0+clamp((ev.clientX-rl.left)/rl.width)*(VW1-VW0)); }   /* saisi par son nom : il garde son écart avec le curseur */ try{ tl.setPointerCapture(ev.pointerId); }catch(_){}   /* le NOM d'un event réagit comme sa tirette : clic = sélection, glisser = déplacer, Maj+glisser = dupliquer, Alt+clic = supprimer */
   if(e&&ev.altKey){ ev.preventDefault(); evRemove(e); return; }   /* Alt+clic sur la tirette : supprime l'event (copie : supprimée ; event d'origine : caché) */
   if(ee){ resizeEv=ee; return; }   /* poignée de fin de l'event sélectionné : étirement */
-  if(e){ selEv=e; if(ev.shiftKey){ const c=Object.assign({},e,{ isDup:true, fx:e.fx.map(f=>Object.assign({},f)) }); c.cid=evNewCid(c.k,c.on); curveCopy(e,c); EV.push(c); selEv=c; dragEv=c; dragX0=ev.clientX; dragMoved=true; return; }   /* Maj+clic : duplique l'event et le laisse glisser à sa nouvelle place */
-    dragEv=e; dragX0=ev.clientX; dragMoved=false; return; }
-  selEv=null; selFx=null; dragging=true; seekFromEvent(ev); });tl.addEventListener('pointermove',ev=>{ if(resizeEv){ const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); { const on0=resizeEv.on, L0=evEnd(resizeEv)-on0; evSetSpan(resizeEv,Math.max(.2,Math.round(Math.min(DUR-resizeEv.on,evSpanForEnd(resizeEv,Math.max(.3,tt-resizeEv.on)))*20)/20)); curveScale(resizeEv,on0,L0,evEnd(resizeEv)-on0); } return; } if(dragEv){ if(!dragMoved&&Math.abs(ev.clientX-dragX0)<4) return; dragMoved=true; const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); { const o0=dragEv.on; dragEv.on=Math.round(Math.max(0,tt+dragOff)*20)/20; if(dragEv.on!==o0) curveShift(dragEv,dragEv.on-o0); } dragEv.fx.forEach(f=>f.t0=dragEv.on); return; } if(dragging){ seekFromEvent(ev); return; } tl.style.cursor=window.AMBI_LOCK?(window.ambiTlCursor?window.ambiTlCursor(ev):'default'):(evNear(ev)||evLabelAt(ev)||evEndNear(ev))?'ew-resize':((window.phBoundAt&&window.phBoundAt(ev)>=0)?'col-resize':'default'); });
-tl.addEventListener('pointerup',()=>{ dragging=false; if(dragEv){ const mv=dragMoved, de=dragEv; dragEv=null; if(mv){ saveEvt(); if(CURVES[evCKey(de)]) curveSave(); } } if(resizeEv){ const re=resizeEv; resizeEv=null; saveEvt(); if(CURVES[evCKey(re)]) curveSave(); } });
+  if(e){ selEv=e; if(ev.shiftKey){ const c=Object.assign({},e,{ isDup:true, fx:e.fx.map(f=>Object.assign({},f)) }); delete c.auto; delete c.aid; delete c.why; c.cid=evNewCid(c.k,c.on); curveCopy(e,c); EV.push(c); selEv=c; dragEv=c; dragX0=ev.clientX; dragMoved=true; return; }   /* Maj+clic : duplique l'event et le laisse glisser à sa nouvelle place */
+    dragEv=e; dragOn0=e.on; dragX0=ev.clientX; dragMoved=false; return; }
+  selEv=null; selFx=null; dragging=true; seekFromEvent(ev); });tl.addEventListener('pointermove',ev=>{ if(resizeEv){ const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); { evOwn(resizeEv); const on0=resizeEv.on, L0=evEnd(resizeEv)-on0; evSetSpan(resizeEv,Math.max(.2,Math.round(Math.min(DUR-resizeEv.on,evSpanForEnd(resizeEv,Math.max(.3,tt-resizeEv.on)))*20)/20)); curveScale(resizeEv,on0,L0,evEnd(resizeEv)-on0); } return; } if(dragEv){ if(!dragMoved&&Math.abs(ev.clientX-dragX0)<4) return; dragMoved=true; evOwn(dragEv); const r=tl.getBoundingClientRect(), tt=VW0+Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width))*(VW1-VW0); { const o0=dragEv.on; dragEv.on=Math.round(Math.max(0,tt+dragOff)*20)/20; if(dragEv.on!==o0) curveShift(dragEv,dragEv.on-o0); } dragEv.fx.forEach(f=>f.t0=dragEv.on); return; } if(dragging){ seekFromEvent(ev); return; } tl.style.cursor=window.AMBI_LOCK?(window.ambiTlCursor?window.ambiTlCursor(ev):'default'):(evNear(ev)||evLabelAt(ev)||evEndNear(ev))?'ew-resize':((window.phBoundAt&&window.phBoundAt(ev)>=0)?'col-resize':'default'); });
+tl.addEventListener('pointerup',()=>{ dragging=false; if(dragEv){ const mv=dragMoved, de=dragEv; dragEv=null; if(mv){ const k0='e'+de.k+'@'+dragOn0; if(OFFSET.has(k0)&&de.on!==dragOn0&&!EV.some(x=>x!==de&&x.k===de.k&&x.on===dragOn0)){ OFFSET.delete(k0); OFFSET.add('e'+de.k+'@'+de.on); saveOff(); } saveEvt(); if(CURVES[evCKey(de)]) curveSave(); } } if(resizeEv){ const re=resizeEv; resizeEv=null; saveEvt(); if(CURVES[evCKey(re)]) curveSave(); } });
 
 /* ---------- Contrôles ---------- */
 const playBtn=document.getElementById('play');
@@ -4210,9 +4222,9 @@ function savePhaseText(){ clearTimeout(saveTimer); if(!dirty||editStart===null||
   let titleErr=''; const sp=splitEdit(editEl), st0=editStart, kd=editKind, t0=editEl.dataset.title0;   /* texte capturé tout de suite : la zone est remise à zéro dès la sortie de l'édition */
   const bl=PH.find(q=>q.blank&&q.start===st0);   /* phase vierge : on écrit d'abord son en-tête dans le descriptif */
   return (bl&&window.aniCreateFirstPhase?window.aniCreateFirstPhase(bl.start,bl.end,true):Promise.resolve()).then(()=>(sp.title!==null&&sp.title!==t0&&sp.title?fetch('/api/phase-text?dir='+encodeURIComponent(MIX.dir)+'&txt='+encodeURIComponent(MIX.descriptif),{method:'POST',body:st0+'\ntitle\n'+sp.title}).then(r=>r.text()):Promise.resolve('ok'))  .then(rt=>{ titleErr=rt!=='ok'?rt:''; return fetch('/api/phase-text?dir='+encodeURIComponent(MIX.dir)+'&txt='+encodeURIComponent(MIX.descriptif),{method:'POST',body:st0+'\n'+kd+'\n'+sp.tech}).then(r=>r.text()); })
-    .then(res=>{ if(res==='ok'&&titleErr){ setSave('⚠ sous-titre non enregistré ('+(titleErr==='bad kind'?'relance serve.ps1':titleErr)+')','err'); } else if(res==='ok'){ setSave('✓ enregistré dans descriptif-pyrobeats.txt','ok'); setTimeout(()=>{ if(!dirty) setSave(''); },3500); }
+    .then(res=>{ if(res==='ok'&&titleErr){ setSave('⚠ sous-titre non enregistré ('+(titleErr==='bad kind'?'relance serve.ps1':titleErr)+')','err'); } else if(res==='ok'){ setSave('✓ enregistré dans '+MIX.descriptif,'ok'); setTimeout(()=>{ if(!dirty) setSave(''); },3500); }
       else setSave('⚠ '+res,'err'); })
-    .catch(()=>setSave('⚠ serveur injoignable (ouvrir via lancer-apercu.bat)','err'))); }
+    .catch(()=>setSave('⚠ serveur injoignable (relance RUN_ANIMADOME)','err'))); }
 function beginEdit(el,kind){ editing=true; editEl=el; editKind=kind; editStart=PH[phaseAt(au.currentTime)]?.start ?? null; }
 let editChanged=false, editBefore='';
 function wireEditable(el,kind){
@@ -4287,7 +4299,7 @@ function sendPrompt(){ const text=pIn.value.trim(); if(!text) return; const ph=P
   fetch('/api/prompt?dir='+encodeURIComponent(MIX.dir),{method:'POST',body:JSON.stringify(item)}).then(r=>r.text()).then(res=>{
     if(res==='ok'){ pIn.value=''; try{ localStorage.removeItem(draftKey); }catch(e){} pState.textContent='✓ envoyé — Claude met à jour l\'effet'; pState.className='save ok'; setTimeout(()=>{ pState.textContent=''; },4000); }
     else { pState.textContent='⚠ '+res; pState.className='save err'; } })
-  .catch(()=>{ pState.textContent='⚠ serveur injoignable (ouvrir via lancer-apercu.bat)'; pState.className='save err'; }); }
+  .catch(()=>{ pState.textContent='⚠ serveur injoignable (relance RUN_ANIMADOME)'; pState.className='save err'; }); }
 pIn.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendPrompt(); } });
 /* repère « Nécessite IA » : tout ce qui envoie un prompt à Claude (prompteur, Éditer la description, Nettoyer l'anim) porte un petit panneau d'avertissement, avec infobulle */
 { const aiBadge=()=>{ const s=document.createElement('span'); s.className='aiWarn'; s.title='Nécessite IA branchée à Animadôme'; return s; };
@@ -5034,7 +5046,7 @@ function cineWindLiquid(t,w,h,D,act,C,topK){ const bw=cnWiL.width, bh=cnWiL.heig
   for(let r=0;r<5;r++){ const s=42000+r*31, y0=(h32(s)<.5?.1+.2*h32(s+1):.7+.2*h32(s+1))*bh, A=(.04+.06*h32(s+2))*bh, k1=(1+1.4*h32(s+3))*6.2832/bw, k2=(2.3+2*h32(s+8))*6.2832/bw, ph=t*(.05+.08*h32(s+4))+D*(.5+.5*h32(s+5)), th=(.02+.035*h32(s+6))*bh, q=h32(s+7)*6.28, top=[], bot=[];
     for(let i=0;i<=N;i++){ const x=i/N*bw*1.1-bw*.05, yc=y0+A*Math.sin(x*k1-ph+q)+A*.5*Math.sin(x*k2-ph*1.3+q*2), tk=th*Math.pow(Math.sin(i/N*Math.PI),.8)*(.65+.35*Math.sin(x*k1*2.3-ph*1.7)); top.push(x,yc-tk); bot.push(x,yc+tk); }
     const rb=[]; for(let i=bot.length-2;i>=0;i-=2) rb.push(bot[i],bot[i+1]);
-    const hr=C[2]+(r-2)*38+30*Math.sin(t*.03+r), col=k=>cineHsv(hr+k,.5,1).map(v=>Math.round(255*v)).join(','), al=(.14+.14*act)*(h32(s)<.5?1-(topK||0):1);   /* rubans du haut : effacés quand l'aurore est là */ g=X.createLinearGradient(0,0,bw,0); g.addColorStop(0,`rgba(${col(0)},0)`); g.addColorStop(.25,`rgba(${col(0)},${al.toFixed(3)})`); g.addColorStop(.55,`rgba(${col(40)},${al.toFixed(3)})`); g.addColorStop(.8,`rgba(${col(80)},${(al*.8).toFixed(3)})`); g.addColorStop(1,`rgba(${col(80)},0)`);
+    const hr=C[2]+(r-2)*38+30*Math.sin(t*.03+r), col=k=>cineHsv(hr+k,.5,1).map(v=>Math.round(255*v)).join(','), al=(.14+.14*act)*(h32(s)<.5?1-(topK||0):1);   /* rubans du haut : effacés quand l'aurore est là */ const g=X.createLinearGradient(0,0,bw,0); g.addColorStop(0,`rgba(${col(0)},0)`); g.addColorStop(.25,`rgba(${col(0)},${al.toFixed(3)})`); g.addColorStop(.55,`rgba(${col(40)},${al.toFixed(3)})`); g.addColorStop(.8,`rgba(${col(80)},${(al*.8).toFixed(3)})`); g.addColorStop(1,`rgba(${col(80)},0)`);
     X.fillStyle=g; X.beginPath(); cineWiSmooth(X,top,true); cineWiSmooth(X,rb,false); X.closePath(); X.fill();
     X.strokeStyle=g; X.lineWidth=1; X.lineCap='round'; X.lineJoin='round'; X.beginPath(); cineWiSmooth(X,top,true); X.stroke(); }   /* lisière plus claire */
   cineWiClear(X,bw,bh,.4*CINE_DK,.6*CINE_DK,.88); cV.save(); cV.globalCompositeOperation='lighter'; cV.drawImage(cnWiL,0,0,w,h); cV.restore(); }   /* moins visible dans le dôme */
@@ -5236,7 +5248,6 @@ let cineStWx=null; const cineStW=t=>{ if(!cineStWx){ const B=[0], T=[.08]; let x
   const { B, T }=cineStWx; let lo=0, hi=B.length-1; while(lo<hi){ const m=(lo+hi+1)>>1; if(B[m]<=t) lo=m; else hi=m-1; } return lerp(lo?T[lo-1]:T[0],T[lo],ssG(clamp((t-B[lo])/14))); };
 const cineStIn=(x,y,w,h)=>.12+.88*ssG(clamp((cineRc(x,y,w,h)-.36*CINE_DK)/.16));   /* plus discret devant le dôme */
 const cineStAt=(J,d)=>{ let k=1; while(k<J.cum.length-1&&J.cum[k]<d) k++; const a=J.path[k-1], b=J.path[k], l=(J.cum[k]-J.cum[k-1])||1, f=clamp((d-J.cum[k-1])/l); return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,J.vis?J.vis[k]&&J.vis[k-1]:1]; };
-const cnStT2=cnMk(), cnStT3=cnMk();
 const cineStClPos=(C,t,w)=>{ const px=cineSt.px, SW=C.spr[0][0].width, L=w+SW, v0=C.sp*px, pos=t*v0+C.x+SW, k=Math.floor(pos/L), te=(k*L-C.x-SW)/v0; return [pos-k*L-SW, ssG(clamp((cineStW(te)-C.a)/.15))]; };   /* les nuages vont toujours de gauche à droite ; un nuage n'apparaît qu'en entrant par la gauche et ne s'en va qu'en sortant par la droite (sa présence dépend du temps qu'il faisait quand il est entré) */
 function cineStreamClouds(t,w,h,W){ const S=cineSt;   /* nuages de plus en plus nombreux et noirs quand le ciel se charge ; plus discrets, proches de la couleur du ciel */
   cV.save(); for(const C of S.cl){ const [X,v]=cineStClPos(C,t,w); if(v<.01) continue; const d=ssG(clamp((W-C.dk)/.2)); if(d<.99){ cV.globalAlpha=.62*v*(1-d); cV.drawImage(C.spr[0][0],X,C.y-C.oy); } if(d>.01){ cV.globalAlpha=.62*v*d; cV.drawImage(C.spr[1][0],X,C.y-C.oy); } } cV.restore(); }

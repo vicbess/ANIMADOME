@@ -1,4 +1,4 @@
-param([string]$raw, [string]$out)
+﻿param([string]$raw, [string]$out)
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;

@@ -21,7 +21,6 @@ $deleted = New-Object System.Collections.Generic.List[string]; $cur = $null; $la
 
 foreach ($raw in $lines) {
   $line = $raw.TrimEnd()
-  if ($line -match '^Questions') { break }
   if ($line -match '^//\s*Phases supprim[^:]*:\s*(.*)$') { foreach ($x in ($Matches[1] -split '[,\s]+')) { if ($x) { $deleted.Add($x) } }; continue }   # numéros des phases supprimées (restent réservés)
   if ($line -match '^.{1,3} PARTIR D.ICI' -and $line -match 'PROPOSITIONS') { $prov = $true; continue }
   if ($line -match '^=+\s*$') { continue }

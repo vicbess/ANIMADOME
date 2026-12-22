@@ -28,10 +28,14 @@ def main():
     bp, sp = os.path.join(mix, 'beats.js'), os.path.join(mix, 'stems.js')
     bt = read_js(bp, 'BEATS') if os.path.exists(bp) else {'kick': [], 'kickS': DEF, 'hit': [0] * 9000, 'hitS': DEF}
     sd = read_js(sp, 'STEMS') if os.path.exists(sp) else {'kickS': DEF, 'hitS': DEF}
+    for o in (bt, sd):   # ancienne analyse sans aucun kick ou aucune frappe : échelle par défaut
+        for k in ('kickS', 'hitS'): o[k] = o.get(k) or DEF
     kick = merge([A['drums']['kick']], 0.12)
     # frappes : caisse claire + hi-hat + crash, plus fortes d'abord, jusqu'au même nombre qu'avant
     hit = merge([A['drums']['snare'], A['drums']['hh'], A['drums']['crash']], 0.06)
-    want = len(bt['hit']); hs = np.array([s for _, s in hit])
+    want = len(bt['hit']) or 9000; der = bt['hit'][-1] if bt['hit'] else 0
+    if hit and der > 0 and abs(hit[-1][0] - der) > max(30, .05 * der): want = round(want * hit[-1][0] / der)   # audio d'une autre durée : même densité qu'avant, pas le même nombre
+    hs = np.array([s for _, s in hit])
     if len(hit) > want: thr = np.sort(hs)[::-1][want - 1]; hit = [h for h in hit if h[1] >= thr]
     print('kicks : %d (avant %d) ; frappes : %d (avant %d)' % (len(kick), len(bt['kick']), len(hit), len(bt['hit'])))
     for tgt, kk in ((bt, 'kickS'), (sd, 'kickS')):

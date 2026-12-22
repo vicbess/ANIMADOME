@@ -28,7 +28,6 @@ V2 = os.path.join(ICI, 'analyze-v2.py'); os.makedirs(work, exist_ok=True)
 if '--cpu' in sys.argv:
     os.environ['CUDA_VISIBLE_DEVICES'] = '-1'; os.environ['OMP_NUM_THREADS'] = os.environ['MKL_NUM_THREADS'] = str(max(2, (os.cpu_count() or 4) // 2))
     if os.name == 'nt': import ctypes; k32 = ctypes.windll.kernel32; k32.GetCurrentProcess.restype = ctypes.c_void_p; k32.SetPriorityClass(ctypes.c_void_p(k32.GetCurrentProcess()), 0x4000)   # hérité par les étapes
-    src = open(V2, encoding='utf-8').read().replace("device='cuda'", "device='cpu'"); V2 = os.path.join(work, 'analyze-v2-cpu.py'); open(V2, 'w', encoding='utf-8').write(src)
 v2, ap = module('analyze-v2'), module('apply-analysis-v2')
 A = ap.read_js(os.path.join(mix, 'analysis2.js'), 'ANALYSIS2'); ST = ap.read_js(os.path.join(mix, 'stems.js'), 'STEMS'); BT = ap.read_js(os.path.join(mix, 'beats.js'), 'BEATS')
 if len(A['tracks']) != 1: sys.exit('ce mix a été analysé avec plusieurs pistes séparées : refaire l\'analyse complète')

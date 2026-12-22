@@ -7,6 +7,8 @@ import sys, os, json, time, subprocess, shutil, glob
 import numpy as np, soundfile as sf, librosa
 
 SR = 44100; HOP = 256; HOPS = HOP / SR; FPS = 25
+def carte():   # carte graphique NVIDIA si elle est utilisable, sinon le processeur (plus lent, même résultat)
+    import torch; return 'cuda' if torch.cuda.is_available() else 'cpu'
 def log(*a): print(time.strftime('[%H:%M:%S]'), *a, flush=True)
 
 def load_mono(path):
@@ -93,7 +95,7 @@ def stage_drums(work, drums_path):
     cache = os.path.join(work, 'drums.json')
     if os.path.exists(cache): log('drums : cache'); return json.load(open(cache))
     from mdxnet_infer import MDX23CInference
-    m = MDX23CInference.from_pretrained('drumsep-6stem', device='cuda'); names = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash']
+    m = MDX23CInference.from_pretrained('drumsep-6stem', device=carte()); names = ['kick', 'snare', 'toms', 'hh', 'ride', 'crash']
     acc = {k: [] for k in names}; envd = {k: [] for k in names}
     with sf.SoundFile(drums_path) as f:
         sr = f.samplerate; total = f.frames; step = sr * 300; pos = 0
@@ -113,7 +115,7 @@ def stage_beats(music, work):
     cache = os.path.join(work, 'beats.json')
     if os.path.exists(cache): log('beats : cache'); return json.load(open(cache))
     from beat_this.inference import File2Beats
-    f = File2Beats(checkpoint_path='final0', device='cuda', dbn=False); log('beat_this sur', os.path.basename(music))
+    f = File2Beats(checkpoint_path='final0', device=carte(), dbn=False); log('beat_this sur', os.path.basename(music))
     b, d = f(music); out = {'beats': [round(float(x), 3) for x in b], 'downbeats': [round(float(x), 3) for x in d]}
     json.dump(out, open(cache, 'w')); log(len(b), 'temps,', len(d), 'premiers temps'); return out
 

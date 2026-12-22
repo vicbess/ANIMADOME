@@ -251,7 +251,7 @@
     if(!r.startsWith('OK')){ info.job={ type, running:false, ok:false, log:r.replace(/^KO\s*/,'') }; render(); return; }
     info.job={ type, running:true, progress:0, label:'démarrage' }; render(); barUI(info.job); poll();
   }
-  window.AMBI_WATCH=()=>{ if(!polling){ S=null; refresh(); } };   /* fin d'analyse (« Select Audio files ») : l'ambisonie du mix se crée côté serveur, la page suit son avancement */
+  window.AMBI_WATCH=()=>{ if(!polling){ S=null; undoS.length=redoS.length=0; refresh(); } };   /* fin d'analyse (« Select Audio files ») : l'ambisonie du mix se crée côté serveur, la page suit son avancement */
   async function addFiles(r){
     if(!r||/^KO/.test(r)) return; const old=new Set(S.tracks.map(t=>t.path)), base0=new Set([].concat(info.sources||[]).filter(s=>s.group!=='ajoutés').map(s=>norm(s.path).split('/').pop())), dbl=[];
     r.split('|').forEach(p=>{ if(!p||old.has(p)) return; if(base0.has(norm(p).split('/').pop())&&!confirm('« '+base(p)+' » fait déjà partie de ce mix : il s’entendrait deux fois.\n\nL’ajouter quand même ?')) return;
@@ -275,7 +275,7 @@
     if(a==='export'){ launch('export',''); return; }
     if(a==='cancel') api('cancel');
   }
-  function setStart(t,v){ const d=v-(+t.start||0); if(!isFinite(v)||v<0||!d) { render(); return; } remember(t); t.start=Math.round(v*20)/20; if(t.traj) t.traj.forEach(k=>{ k[0]=Math.max(0,Math.round((k[0]+d)*20)/20); }); S.tracks.forEach(c=>{ if(c!==t&&c.path===t.path) c.start=t.start; }); save(); render(); }   /* le trajet suit le son */
+  function setStart(t,v){ const d=v-(+t.start||0); if(!isFinite(v)||v<0||!d||(typeof DUR==='number'&&v>=DUR)) { render(); return; } remember(t); v=Math.round(v*20)/20; S.tracks.forEach(c=>{ if(c.path!==t.path) return; c.start=v; if(c.traj) c.traj.forEach(k=>{ k[0]=Math.max(0,Math.round((k[0]+d)*20)/20); }); }); save(); render(); }   /* le trajet suit le son, celui de ses copies aussi */
   function duplicate(x){
     const n=1+Math.max(0,...S.tracks.filter(t=>t.path===x.t.path).map(t=>t.dup||0)), p=posAt(x.t,player.currentTime)||[0,90];
     const copy=Object.assign({},x.t,{ dup:n, on:true, mode:'fixed', az:(((p[0]+60)%360)+540)%360-180, el:p[1]>75?45:p[1] }); delete copy.traj;
@@ -626,13 +626,14 @@
     const i=t.traj.indexOf(k); if(i>0) k[1]=near(t.traj[i-1][1],k[1]); unwrap(t.traj);
     t.mode='path'; return k;
   }
-  /* annuler / rétablir (Ctrl+Z / Ctrl+Y dans l'onglet) : instantané de la piste avant chaque modification de ses clefs */
+  /* annuler / rétablir (Ctrl+Z / Ctrl+Y dans l'onglet) : instantané du son et de ses copies avant chaque modification */
   const undoS=[], redoS=[];
-  const snap=t=>JSON.stringify({ mode:t.mode, traj:t.traj||null, az:t.az, el:t.el, width:t.width, gain:t.gain });
-  function remember(t){ undoS.push({ t, s:snap(t) }); if(undoS.length>200) undoS.shift(); redoS.length=0; }
+  const snap=t=>JSON.stringify({ mode:t.mode, traj:t.traj||null, az:t.az, el:t.el, width:t.width, gain:t.gain, start:t.start });
+  const etat=L=>L.map(c=>[c,snap(c)]);
+  function remember(t){ undoS.push(etat(S.tracks.filter(c=>c===t||c.path===t.path))); if(undoS.length>200) undoS.shift(); redoS.length=0; }
   function restore(from,to){
-    const h=from.pop(); if(!h) return; to.push({ t:h.t, s:snap(h.t) }); const o=JSON.parse(h.s);
-    Object.assign(h.t,{ mode:o.mode, az:o.az, el:o.el, width:o.width, gain:o.gain }); if(o.traj) h.t.traj=o.traj; else delete h.t.traj;
+    const h=from.pop(); if(!h) return; to.push(etat(h.map(x=>x[0])));
+    h.forEach(([t,s])=>{ const o=JSON.parse(s); Object.assign(t,{ mode:o.mode, az:o.az, el:o.el, width:o.width, gain:o.gain }); if(o.start!=null) t.start=o.start; else delete t.start; if(o.traj) t.traj=o.traj; else delete t.traj; });
     if(keyPop){ keyPop.remove(); keyPop=null; } shown.fill(0); save(); render();
   }
   function clearKeys(t){ if(!t.traj) return; remember(t); delete t.traj; t.mode='fixed'; shown.fill(0); save(); render(); }   /* plus aucune clef : le son revient à sa position par défaut */
@@ -651,7 +652,7 @@
   }
   const crossesOn=()=>isOpen()&&guideOn&&guide&&!guide.shared&&topVisible();
   wrap&&wrap.addEventListener('pointermove',ev=>{
-    if(drag2){ const [x,y]=canvasXY(ev), p=dirFromXY(x,y), t=trackOf(drag2.key); if(t&&t.traj){ const i=t.traj.indexOf(drag2.k); drag2.k[1]=i>0?near(t.traj[i-1][1],p[0]):near(drag2.k[1],p[0]); drag2.k[2]=p[1]; unwrap(t.traj); } tip.textContent=drag2.label+' · '+fmtPos(p); tip.style.left=(ev.clientX+14)+'px'; tip.style.top=(ev.clientY+10)+'px'; return; }
+    if(drag2){ const [x,y]=canvasXY(ev), p=dirFromXY(x,y), t=trackOf(drag2.key); if(!drag2.k){ if(!t||Math.hypot(ev.clientX-drag2.x0,ev.clientY-drag2.y0)<4) return; remember(t); drag2.k=setKey(t,player.currentTime,drag2.p[0],drag2.p[1]); }   /* un simple clic choisit le son, sans créer de clef */ if(t&&t.traj){ const i=t.traj.indexOf(drag2.k); drag2.k[1]=i>0?near(t.traj[i-1][1],p[0]):near(drag2.k[1],p[0]); drag2.k[2]=p[1]; unwrap(t.traj); } tip.textContent=drag2.label+' · '+fmtPos(p); tip.style.left=(ev.clientX+14)+'px'; tip.style.top=(ev.clientY+10)+'px'; return; }
     if(!crossesOn()){ tip.style.display='none'; return; }
     const [x,y]=canvasXY(ev), h=crossHit.find(c=>Math.hypot(c.x-x,c.y-y)<16);
     if(h){ tip.textContent=h.label+' · '+fmtPos(h.p); tip.style.left=(ev.clientX+14)+'px'; tip.style.top=(ev.clientY+10)+'px'; tip.style.display='block'; dome.style.cursor='grab'; }
@@ -660,9 +661,9 @@
   wrap&&wrap.addEventListener('pointerdown',ev=>{
     if(!crossesOn()||ev.button!==0) return; const [x,y]=canvasXY(ev), h=crossHit.find(c=>Math.hypot(c.x-x,c.y-y)<16); if(!h) return;
     ev.preventDefault(); ev.stopImmediatePropagation(); const was=selKey; selKey=h.key; const t=trackOf(h.key); if(!t) return; setTimeout(()=>{ const row=win&&win.querySelector('.am-selrow'); if(row) row.scrollIntoView({ block:'nearest' }); },0);
-    remember(t); const k=setKey(t,player.currentTime,h.p[0],h.p[1]); if(was!==selKey) render(); drag2={ key:h.key, k, label:h.label }; try{ wrap.setPointerCapture(ev.pointerId); }catch(e){} dome.style.cursor='grabbing'; tip.style.display='block';
+    if(was!==selKey) render(); drag2={ key:h.key, k:null, p:h.p, x0:ev.clientX, y0:ev.clientY, label:h.label }; try{ wrap.setPointerCapture(ev.pointerId); }catch(e){} dome.style.cursor='grabbing'; tip.style.display='block';
   },true);
-  addEventListener('pointerup',()=>{ if(drag2){ drag2=null; dome.style.cursor=''; tip.style.display='none'; save(); render(); } if(keyDrag){ const kd=keyDrag; keyDrag=null; if(!kd.moved) showKey(kd); save(); } },true);
+  addEventListener('pointerup',()=>{ if(drag2){ const mu=!!drag2.k; drag2=null; dome.style.cursor=''; tip.style.display='none'; if(mu){ save(); render(); } } if(keyDrag){ const kd=keyDrag; keyDrag=null; if(!kd.moved) showKey(kd); save(); } },true);
 
   /* clefs du son sélectionné, dessinées par-dessus la timeline */
   const tlc=document.getElementById('tl'); let tov=null, tox=null;

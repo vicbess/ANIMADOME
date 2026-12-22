@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.1.1 — 2026-12-22
+
+**Corrections (relecture complète de l'outil)**
+- Un event posé automatiquement que tu déplaces, étires ou supprimes garde ta modification après rechargement ; son interrupteur ⏻ le suit.
+- Déplacer, insérer ou supprimer une phase emmène aussi ses courbes et ses interrupteurs.
+- « Update phase » récupère aussi une phase que tu n'avais pas encore dans ton mix.
+- Un message s'affiche si un event ou une courbe n'a pas pu être enregistré (serveur arrêté).
+- Publication : un envoi interrompu reprend au clic suivant ; deux personnes qui modifient le même CONTEXT.md gardent chacune leurs lignes ; ta version la plus récente d'une phase l'emporte sur ta version en ligne.
+- AMBISONIE : cliquer sur une croix choisit le son sans créer de clef ; changer le début d'un son décale aussi le trajet de ses copies ; Ctrl+Z annule aussi le début d'un son ; annuler un travail n'oublie plus de gros fichiers temporaires.
+- Analyse : fonctionne sur un ordinateur sans carte graphique NVIDIA (plus lente), avec un mix sans batterie ou sans chant d'oiseau, et juste après l'installation de ffmpeg. Des stems gardés d'un ancien audio ne restent plus à la place des nouveaux.
+- Descriptif : une ligne qui commence par « Questions » n'efface plus les phases suivantes.
+- `setup.ps1` reconnaît enfin une clé SSH valable.
+- Le serveur local refuse les demandes venant d'un autre site.
+
 ## v3.1.0 — 2026-12-22
 
 **Son et ambisonie**

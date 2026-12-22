@@ -23,6 +23,7 @@ L "Vérification des outils d'analyse..."
 $chk = & (Join-Path $PSScriptRoot 'check-analysis.ps1') | ConvertFrom-Json
 if (-not $chk.ok) { L ("ERREUR OUTILS: manquants : " + ($chk.missing -join ', ')); L $chk.help; exit 2 }
 $py = $chk.python
+if ($chk.ffmpeg) { $env:PATH = (Split-Path -Parent $chk.ffmpeg) + ';' + $env:PATH }   # trouvé hors du PATH (juste après son installation) : les étapes l'appellent par son nom
 $tracksDir = Join-Path $MixDir 'tracks'
 if ($Tracks -and -not (Get-ChildItem $tracksDir -File -ErrorAction SilentlyContinue)) { Fail 3 "aucune piste dans $tracksDir" }
 if (-not $Tracks -and (Test-Path $tracksDir)) { $od = Join-Path $MixDir 'pistes-remplacees'; New-Item -ItemType Directory -Force $od | Out-Null; Move-Item -LiteralPath $tracksDir -Destination (Join-Path $od (Get-Date -Format 'yyyyMMdd-HHmmss')) }   # analyse sans pistes : les anciennes, d'un autre audio, sont mises de côté, jamais effacées
@@ -49,6 +50,13 @@ try {
   L "ETAPE 3/4 : stems (basse, voix, aigus, notes, rugosité)"
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-stems.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "analyse des stems en échec" }
   & $py -I -X utf8 (Join-Path $PSScriptRoot 'analyze-extra.py') $sd $sj; if ($LASTEXITCODE -ne 0) { Fail 6 "compléments en échec" }
+  # stems gardés d'une version plus ancienne de cet audio : mis de côté, sinon ils resteraient à la place des nouveaux
+  $nm0 = $drums.Directory.Name; $sf0 = Get-ChildItem -LiteralPath $tracksDir -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -eq $nm0 } | Select-Object -First 1; if (-not $sf0) { $sf0 = Get-Item -LiteralPath $audio }
+  $ne0 = $sf0.LastWriteTimeUtc; if ($sf0.CreationTimeUtc -gt $ne0) { $ne0 = $sf0.CreationTimeUtc }
+  foreach ($k in $nm0, "$nm0-vents", "$nm0-reverb") {
+    $d0 = Join-Path (Join-Path (Join-Path $MixDir 'ambisonie') 'stems') $k; $v0 = @(Get-ChildItem -LiteralPath $d0 -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTimeUtc -lt $ne0 })
+    if ($v0.Count) { $od0 = Join-Path (Join-Path $MixDir 'pistes-remplacees') ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-stems'); New-Item -ItemType Directory -Force $od0 | Out-Null; Move-Item -LiteralPath $d0 -Destination (Join-Path $od0 $k); L "Anciens stems mis de côté : $k" }
+  }
   # stems en plus choisis dans la fenêtre « Stems à séparer » : gardés pour l'ambisonie, plus leur courbe de niveau dans stems.js
   $ty = Join-Path $MixDir 'analysis-types.json'
   if (Test-Path -LiteralPath $ty) {

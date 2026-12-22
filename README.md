@@ -116,7 +116,7 @@ ANIMADOME/
 │  ├─ serve.ps1              serveur local (+ publication / mise à jour par Git)
 │  ├─ watch-requests.ps1     veilleur de prompts
 │  ├─ parse-descriptif.ps1   lecture du descriptif
-│  ├─ lancer-apercu.bat      lance le serveur et la page
+│  ├─ lancer-apercu.bat      ancien lanceur (identique à RUN_ANIMADOME.bat)
 │  ├─ assets/                logo et textures de la vue Cinematic
 │  ├─ docs/moteur-effets.md  effets et règles d'animation (mémoire de l'outil)
 │  ├─ compare.js             vue Comparer : deux versions du mix côte à côte
@@ -135,7 +135,7 @@ python -m venv audio-analysis\venv
 audio-analysis\venv\Scripts\pip install numpy scipy scikit-learn librosa soundfile torch torchaudio demucs beat-this mdxnet-infer
 ```
 
-PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080). Les modèles se téléchargent au premier lancement. Les stems en option « vents » et « réverb » demandent en plus `pip install --no-deps audio-separator` (sans `--no-deps`, pip remplace PyTorch CUDA par une version plus lente).
+PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080) ; sans carte graphique NVIDIA, l'analyse se fait sur le processeur, beaucoup plus lentement (depuis la 3.1.1). Les modèles se téléchargent au premier lancement. Les stems en option « vents » et « réverb » demandent en plus `pip install --no-deps audio-separator` (sans `--no-deps`, pip remplace PyTorch CUDA par une version plus lente).
 
 Si l'audio à lire est décalé par rapport aux pistes analysées (silence ajouté par un export MP3, par exemple), il est recalé automatiquement.
 

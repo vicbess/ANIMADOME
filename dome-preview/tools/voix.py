@@ -64,7 +64,7 @@ if fv:
 # bourdon et insectes : partie tenue seulement (minimum glissant), calée sur le 95e centile
 def held(x, w):
     k = np.stack([np.roll(x, j) for j in range(0, w, max(1, w // 12))]); return gaussian_filter1d(np.percentile(k, 25, axis=0), w / 2)
-D = held(dr, 30); D = np.clip(D / np.percentile(D, 80), 0, 1); I = held(ins, 60); I = np.clip(np.sqrt(I / np.percentile(I, 97)), 0, 1)
+D = held(dr, 30); D = np.clip(D / (np.percentile(D, 80) + 1e-9), 0, 1); I = held(ins, 60); I = np.clip(np.sqrt(I / (np.percentile(I, 97) + 1e-9)), 0, 1)
 # chants : suites d'images au pic aigu net (pureté) et continu
 ref = gaussian_filter1d(bs, 50 * 8); ok = (bt > 14) & (bs > .55 * ref) & (bs > np.percentile(bs, 12))
 calls = []; t = 0
@@ -80,7 +80,7 @@ while t < nf:
         z = lambda f: float(np.clip(np.log2(f / 1800) / np.log2(5), 0, 1))
         calls.append([a * HOP / SR, (last - a + 1) * HOP / SR, z(np.median(bp[g[:n3]])), z(np.median(bp[g[-n3:]])), float(bs[a:last + 1].max() / ref[a])])
     t = last + 1
-s = np.array([c[4] for c in calls]); hi = np.percentile(s, 97)
+s = np.array([c[4] for c in calls]); hi = np.percentile(s, 97) if len(s) else 1.   # aucun chant : normal pour beaucoup de mix
 calls = [[round(c[0] + N / 2 / SR, 2), round(c[1], 2), round(c[2], 2), round(c[3], 2), round(min(1., c[4] / hi), 2)] for c in calls]
 AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_'
 def enc(x, st): v = x[::st]; return ''.join(AL[int(k)] for k in np.clip(np.round(v * 63), 0, 63))

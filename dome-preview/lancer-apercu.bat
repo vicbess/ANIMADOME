@@ -1,4 +1,3 @@
 @echo off
-rem Lance le serveur local puis ouvre la page dans le navigateur par defaut.
-start "" http://localhost:8765/show.html
-powershell -ExecutionPolicy Bypass -File "%~dp0serve.ps1"
+rem Ancien lanceur : fait la meme chose que RUN_ANIMADOME.bat.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0launch.ps1" -Port 8765

@@ -17,7 +17,7 @@ Say ("Git trouvé : " + (git --version)) Green
 
 # 2. Accès à GitHub (clé SSH) : sert à publier ; la lecture fonctionne sans
 $sshOk = $false
-try { $o = & ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 | Out-String; if ($o -match 'successfully authenticated') { $sshOk = $true; Say ("Clé SSH GitHub reconnue : " + ($o -split "`n")[0].Trim()) Green } } catch {}
+try { $ErrorActionPreference = 'Continue'; $o = & ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 | Out-String; if ($o -match 'successfully authenticated') { $sshOk = $true; Say ("Clé SSH GitHub reconnue : " + ($o -split "`n")[0].Trim()) Green } } catch {} finally { $ErrorActionPreference = 'Stop' }   # GitHub répond sur la sortie d'erreur : avec « Stop », une clé valable était refusée
 if (-not $sshOk) { Say "Pas de clé SSH reconnue par GitHub : tu pourras lire les mix, mais pas publier. Voir le README (« Accès en écriture »)." Yellow }
 
 # 3. Récupérer les mix (dépôt séparé, cloné dans dome-preview\mixes)
@@ -52,4 +52,4 @@ Get-ChildItem $mixes -Directory | Where-Object { Test-Path (Join-Path $_.FullNam
 
 # 6. Page
 & (Join-Path $repo 'dome-preview\build.ps1') | Out-Null
-Say "`nTout est prêt. Lance dome-preview\lancer-apercu.bat (ou ouvre http://localhost:8765/show.html après avoir lancé serve.ps1)." Cyan
+Say "`nTout est prêt. Lance RUN_ANIMADOME.bat (ou ouvre http://localhost:8765/show.html après avoir lancé serve.ps1)." Cyan
