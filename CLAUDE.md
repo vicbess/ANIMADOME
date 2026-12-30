@@ -29,26 +29,26 @@ Chaque mix a un fichier **`dome-preview/mixes/<mix>/CONTEXT.md`** : intention ar
 - **Modèle** : artistique = niveau supérieur ; mécanique = courant ; une session neuve par phase.
 - **Badges** **IA** et **clé à molette** sur tout nouveau bouton concerné.
 - **Prompts** : lance `watch-requests.ps1` en tâche de fond ; par prompt : lire, appliquer, `build.ps1`, vérifier, `prompts-done.json`.
-- **Règles** : events (type unique, 18 car. max ; ajout via la page, jamais en éditant `events-timing.json`), noms ≤ 12 car., phases (rang jamais changé), effets < 2 ms, 2D = référence. Détail : MEMOIRE.md, « Règles détaillées ».
-- **Skills** `animadome-son-lumiere`, `motion-design` ; `moteur-effets.md` = mémoire de l'outil, à compléter.
+- **Règles** : events (type unique, 18 car. max ; ajout via la page, jamais en éditant `events-timing.json`), noms ≤ 12 car., phases (rang jamais changé), effets < 2 ms, banque : luminosité, global → local, **tout effet créé est rangé (un thème et une forme au moins)**, 2D = référence. Détail : MEMOIRE.md, « Règles détaillées ».
+- **Skills** `animadome-son-lumiere`, `motion-design` ; `moteur-effets.md` à compléter.
 - **Pièges** : `show.template.html` par remplacements exacts + `build.ps1` ; relancer `serve.ps1` après modification.
 
 ## Lancer
 ```
-powershell -ExecutionPolicy Bypass -File dome-preview\serve.ps1 -Port 8765     (serveur, à garder ouvert)
-powershell -ExecutionPolicy Bypass -File dome-preview\watch-requests.ps1        (veilleur de prompts)
+powershell -ExecutionPolicy Bypass -File dome-preview\serve.ps1 -Port 8765   (serveur)
+powershell -ExecutionPolicy Bypass -File dome-preview\watch-requests.ps1   (veilleur)
 ```
-`RUN_ANIMADOME.bat` (racine) lance le serveur et ouvre la page. Page : <http://localhost:8765/show.html>. PowerShell **5.1** : pas de `&&`, pas d'opérateur ternaire. Les fichiers `.ps1` sont en UTF-8 **avec BOM** ; tout le reste en UTF-8 sans BOM.
+`RUN_ANIMADOME.bat` lance tout. Page : <http://localhost:8765/show.html>. PowerShell **5.1** : ni `&&` ni ternaire. `.ps1` en UTF-8 **avec BOM**, le reste sans BOM.
 
 **Notes de version** : une ligne dans `dome-preview/release-notes-next.md` à chaque changement notable de l'outil.
 
 ## Où est quoi (architecture : `dome-preview/docs/ARCHITECTURE.md` ; tableau complet : MEMOIRE.md, « Où est quoi »)
-- `dome-preview/show.template.html` : **source** de la page ; `show.html` en est généré par `dome-preview\build.ps1` après chaque modification.
-- `mixes/<mix>/` : `mix.json`, `descriptif-<mix>.txt`, `fxmap.js`, `events-timing.json` (**géré par la page**), analyse du son (calculée, ne pas éditer), `CONTEXT.md`, `publish/`.
+- `dome-preview/show.template.html` : **source** de la page ; `show.html` en est généré par `build.ps1`.
+- `mixes/<mix>/` : `mix.json`, `descriptif-<mix>.txt`, `fxmap.js`, `events-timing.json` (**géré par la page**), analyse (calculée), `CONTEXT.md`, `publish/`.
 
 ## Git
 - Dépôt de l'outil : **branche `main` uniquement**. Dépôt des mix : idem. Commits en français.
 - N'envoie rien sur GitHub sans demande de l'utilisateur. Versions de l'outil : **publish tool version** (étiquette `vX.Y.Z` + `CHANGELOG.md`) ; phases : **publish phases**.
-- **README à chaque publication faite par une IA** : mets à jour et envoie celui de l'outil (`README.md`) et celui des mix (`mixes/README.md`). Détail : MEMOIRE.md, « Notes de version ».
+- **README à chaque publication faite par une IA** : mets à jour et envoie celui de l'outil (`README.md`) et celui des mix (`mixes/README.md`).
 - Identité de commit : nom d'utilisateur GitHub + adresse **noreply** ; jamais d'adresse personnelle dans un commit, un en-tête ou une requête.
 - Ne publie ni audio, ni stems, ni historique de prompts, ni mot de passe / jeton / clé ; les envois passent par la clé SSH de l'utilisateur, jamais par ses identifiants.

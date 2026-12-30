@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.2.0 — 2026-12-30
+
+**Sons du mix**
+- « Select Audio files » : cases « Mon audio contient… » (animaux, bruitages ou voix, ambiances). Seul l'outil coché s'installe, au clic sur « Valider ».
+- Les sons reconnus sont isolés un par un et plaçables dans le dôme ; le JOURNAL dit quel son chaque animation suit. Le descriptif d'un nouveau mix est proposé d'après eux.
+- SAM Audio (Meta, facultatif, licence à accepter) isole nettement mieux : 16 dB de propreté au lieu de 8 sur 51 bruits de test.
+- DL YOUTUBE : la qualité se vérifie toute seule dès qu'une adresse est collée ; titre et qualité s'affichent de nouveau (« undefined ») ; les erreurs de YouTube sont expliquées en français.
+- « Artistes et morceaux » : bouton « Chercher les titres » (Shazam), qui propose une liste à relire.
+- Son du mix absent : les animations se lisent quand même.
+
+**AMBISONIE**
+- Une ligne par son, avec sa mini timeline, symétrie et double symétrie ; les sons cochés et leurs clefs s'affichent aussi sur la grande timeline.
+- « Anim auto » (nécessite une IA) refait l'animation liée à un son, et recommence quand sa place change.
+- Par défaut, une animation ne suit plus les sons (tous les mix) ; case « linker à un son » pour qu'elle en suive un.
+
+**Animations**
+- Un effet sélectionné se déplace sur le dôme (croix verte ou champs X et Y) ; chaque déplacement pose une clef (autokey, touche K).
+- Étirer un event le retime vraiment : il commence et finit avec sa bande.
+- Nouveaux effets : « Gyrophare », « Volaille », « Tracteur », et l'anim secondaire « OndeClave ».
+- Les interrupteurs du JOURNAL sont propres à chaque mix.
+
+**EVENT BANK**
+- Chaque effet est une vignette animée ; un clic ouvre son texte et ses réglages, sans rien jouer sur le dôme.
+- On glisse un effet sur la timeline pour le poser, ou sur un titre de catégorie pour le ranger.
+- Deux classements au choix : par thèmes, ou par géométrie (anneaux, rayons, spirales, lignes, polygones, étoiles…). Un effet peut être dans plusieurs listes ; un effet pas encore rangé attend dans la liste « ? ».
+- Les catégories sont en haut : un clic affiche tous leurs effets, du plus global au plus local. Deux nouvelles : « Motion » (dont « Course de barres » et « Fuite ») et « Animals ». Couleur désaturée par défaut, sauf pour les effets à plusieurs teintes.
+- « Vague diagonale » devient « Vague continue », « Lave bruitée » devient « Noise A » (les mix qui les utilisent marchent toujours). « Transe », « Arpège » et « Volute » passent dans Geometric.
+
+**Interface**
+- Les phrases d'explication des onglets s'affichent au survol de leur titre.
+- Bandeau du haut caché : il s'ouvre quand la souris va en haut de l'écran, et reste ouvert tant qu'il y a un point à vérifier ou une barre de chargement.
+- Icône de calepin à droite du titre : version, PUBLISH et UPDATE.
+- « Points à vérifier » : boutons « Résolu » et « Ignorer » ; les points ignorés se retrouvent dans le calepin.
+- GéoLists : nouvelle liste « BARRES » ; « Désélectionner GéoLists » apparaît aussi en 2D et en 3D.
+- Un clic sur le haut-parleur coupe ou remet le son ; en 3D, un clic simple lance ou met en pause.
+- « Créer nouveau mix » ne demande plus que le titre ; « Description auto » à partir de l'analyse ou du nuancier.
+- Tutoriels « ? » : plus rien ne défile tout seul.
+- Insérer, déplacer ou supprimer une phase marche aussi sur un mix tout neuf.
+
 ## v3.1.1 — 2026-12-22
 
 **Corrections (relecture complète de l'outil)**

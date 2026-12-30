@@ -47,8 +47,6 @@ def controle(mix):
     else: B.append('directions gauche / droite : %d sources%s' % (len(P['src']), ', %d chants d\'oiseaux' % P['calls']['n'] if P.get('calls') else ''))
     fx = open(j('fxmap.js'), encoding='utf-8').read(); fige = re.findall(r"""n["']?\s*:\s*["']([^"']+)["'][^{}]*?\bson["']?\s*:\s*0\b""", fx)
     if fige: A.append('effets gardés en place exprès (son:0) : ' + ', '.join(sorted(set(fige))))
-    r = lit(j('ambisonie', 'reglages.json'), {})
-    if r.get('follow') is False: A.append('« Les events suivent les sons » est coupé pour ce mix')
     return E, A, B
 
 if __name__ == '__main__':

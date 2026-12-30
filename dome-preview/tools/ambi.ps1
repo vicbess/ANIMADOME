@@ -61,6 +61,9 @@ function Listen-Name($file) {
   $full = [IO.Path]::GetFullPath([string]$file)
   return (((Split-Path -Leaf (Split-Path -Parent $full)) + '_' + [IO.Path]::GetFileNameWithoutExtension($full)) -replace '[^\p{L}\p{Nd}_-]', '_')
 }
+# sons reconnus (stems/sons, tools/extraire-sons.py) : « musique » (le mix moins ces sons) pèse autant que le mix ; elle n'est écrite que lorsqu'un travail en a besoin, et effacée quand ils ne servent plus de départ
+$sonsMus = Join-Path $ambi 'stems\sons\musique.flac'
+function Musique-AFaire($f) { return ([IO.Path]::GetFullPath([string]$f) -eq [IO.Path]::GetFullPath($sonsMus)) -and -not (Test-Path -LiteralPath $sonsMus) -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $sonsMus) 'liste.json')) }
 function Listen-Rel($file) {
   $a = Mix-Audio; if ($a -and [IO.Path]::GetFullPath([string]$file) -eq (To-Full $a)) { return $a.Replace('\', '/') }
   return 'ambisonie/ecoute/' + (Listen-Name $file) + '.mp3'
@@ -123,6 +126,7 @@ function Get-Sources($saved) {
   }
   $stems = Join-Path $ambi 'stems'
   if (Test-Path -LiteralPath $stems) { Get-ChildItem -LiteralPath $stems -Recurse -File | Where-Object { $audioExt -contains $_.Extension.ToLower() } | ForEach-Object { $sources += Source-Info $_.FullName 'stems' } }
+  if (Musique-AFaire $sonsMus) { $m = Source-Info $sonsMus 'stems'; $m.missing = $false; $sources += $m }
   if ($mj.audio) { $sources += Source-Info $mj.audio 'mix' }
   if ($saved) {   # fichiers ajoutés à la main : gardés dans la liste
     $known = @($sources | ForEach-Object { $_.path })   # depuis la 3.0 (« base » enregistrée), un son ajouté porte « add »
@@ -193,7 +197,7 @@ function Start-Encode($u) {
     if (-not $tr.on -or -not $tr.path) { continue }
     $full = To-Full $tr.path; $rel = To-Rel $full; $g = 'ajoutés'; $set = ''; if ($src[$rel]) { $g = $src[$rel].group; $set = $src[$rel].set }
     if (($g -eq 'mix' -and $base -ne 'mix' -and $base -ne 'stems') -or ($g -eq 'pistes' -and $base -ne 'pistes') -or ($g -eq 'stems' -and $base -ne ('stems:' + $set))) { continue }   # une seule base : le reste ferait doublon
-    if (-not (Test-Path -LiteralPath $full)) { return "KO fichier introuvable : $($tr.path)" }
+    if (-not (Test-Path -LiteralPath $full) -and -not (Musique-AFaire $full)) { return "KO fichier introuvable : $($tr.path)" }
     $gain = 1.0; if ($null -ne $tr.gain) { $gain = [double]$tr.gain }
     $e = [ordered]@{ file = $full; gain = $gain }
     if ($g -eq 'ajoutés') { $e.add = $true } elseif ($g -eq 'mix') { $e.part = 'mix'; $e.vol = $gain }
@@ -243,7 +247,7 @@ if ($Do -eq 'share') {
     if ($null -ne $t.path) { $e.mode = 'path'; $e.traj = $t.path; $e.width = [double]$t.width }
     elseif ($null -ne $t.az) { $e.mode = 'fixed'; $e.az = [double]$t.az; $e.el = [double]$t.el; $e.width = [double]$t.width }
     $e })
-  $sh = [ordered]@{ from = $User; mode = $sc.mode; spread = $sc.spread; height = $sc.height; front = $sc.front; tracks = $tr }; $rg = Get-Saved; if ($rg) { if ($rg.follow -eq $false) { $sh.follow = $false }; if (@($rg.fixes | Where-Object { $_ }).Count) { $sh.fixes = @($rg.fixes) } }
+  $sh = [ordered]@{ from = $User; mode = $sc.mode; spread = $sc.spread; height = $sc.height; front = $sc.front; tracks = $tr }; $rg = Get-Saved; if ($rg) { if (@($rg.fixes | Where-Object { $_ }).Count) { $sh.fixes = @($rg.fixes) } }
   $g = [System.IO.File]::ReadAllText($guideFile, [System.Text.Encoding]::UTF8)
   $head = 'window.AMBI_GUIDE={'; if (-not $g.StartsWith($head)) { exit 0 }
   $pub = Join-Path $mixDir 'publish'; New-Item -ItemType Directory -Force $pub | Out-Null
@@ -325,7 +329,7 @@ if ($Do -eq 'auto') {   # fin d'analyse : le mix entier et les sons déjà ajout
 
 if ($Do -eq 'compare') { $c = Compare-Pistes; if ($c) { Out-Json $c } else { [Console]::Out.Write('null') }; exit 0 }
 if ($Do -eq 'prep') {
-  $u = Read-Body | ConvertFrom-Json; $p = @(@($u.paths) | Where-Object { $_ -and (Test-Path -LiteralPath (To-Full $_)) } | ForEach-Object { To-Full $_ })
+  $u = Read-Body | ConvertFrom-Json; $p = @(@($u.paths) | Where-Object { $_ -and ((Test-Path -LiteralPath (To-Full $_)) -or (Musique-AFaire (To-Full $_))) } | ForEach-Object { To-Full $_ })
   if (-not $p.Count) { [Console]::Out.Write('KO aucun fichier'); exit 0 }
   New-Item -ItemType Directory -Force $ambi | Out-Null; Start-Job2 'prep' @{ files = @($p) }; exit 0
 }
@@ -382,13 +386,20 @@ if ($Do -eq 'run') {
     & $ff -hide_banner -nostdin -loglevel error -y -i $file -vn -c:a libmp3lame -b:a 128k ($dst + '.part.mp3') 2>&1 | ForEach-Object { Log-Line "$_" }
     if ($LASTEXITCODE -eq 0) { Move-Item -LiteralPath ($dst + '.part.mp3') -Destination $dst -Force } else { Remove-Item -LiteralPath ($dst + '.part.mp3') -Force -ErrorAction SilentlyContinue }
   }
+  function Faire-Musique($files) {   # « musique » demandée et absente : écrite maintenant
+    if (-not @($files | Where-Object { $_ -and (Musique-AFaire $_) }).Count) { return }
+    Log 'ETAPE musique sans les sons reconnus'; $sp = Join-Path (Split-Path -Parent $root) 'audio-analysis\venv-reco\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $sp)) { throw 'les outils de reconnaissance des sons ne sont plus installés' }
+    & $sp -X utf8 (Join-Path $PSScriptRoot 'extraire-sons.py') $mixDir --musique 2>&1 | ForEach-Object { Log-Line "$_" }
+    if (-not (Test-Path -LiteralPath $sonsMus)) { throw 'la musique sans les sons reconnus n''a pas pu être écrite' }
+  }
   $code = 1
   try {
     $job = Read-Text (Join-Path $ambi 'job-args.json') | ConvertFrom-Json
     $ff = $Ffmpeg; if (-not $ff) { $ff = 'ffmpeg' } else { $env:PATH = (Split-Path -Parent $ff) + ';' + $env:PATH }   # Demucs l'appelle par son nom
     if ($job.type -eq 'export') { Log 'ETAPE copie du fichier'; $pt = [string]$job.to + '.part'; try { Copy-Item -LiteralPath $job.from -Destination $pt -Force -ErrorAction Stop; Move-Item -LiteralPath $pt -Destination $job.to -Force -ErrorAction Stop } catch { Remove-Item -LiteralPath $pt -Force -ErrorAction SilentlyContinue; throw }; Log 'ETAPE terminé'; $code = 0; return }
     if ($job.type -eq 'prep') {   # son pas encore dans le fichier : de quoi l'entendre, le voir et le placer
-      $k = 0; $n = @($job.files).Count
+      Faire-Musique @($job.files); $k = 0; $n = @($job.files).Count
       foreach ($file in @($job.files)) {
         Log ('ETAPE ' + (Split-Path $file -Leaf)); Log ('PROGRESS ' + ($k / $n).ToString([Globalization.CultureInfo]::InvariantCulture)); $k++
         Make-Listen $file
@@ -399,6 +410,7 @@ if ($Do -eq 'run') {
     }
     $job | Add-Member -Force combine $true; $job | Add-Member -Force guide $true
     $sources = @($job.separate | Where-Object { $_ })
+    Faire-Musique @(@((Read-Text (Join-Path $ambi 'scene-job.json') | ConvertFrom-Json).tracks) | ForEach-Object { $_.file })
     if ($sources.Count) {   # les stems remplacent la musique dont ils sortent dans la scène, avec son gain
       $sc = Read-Text (Join-Path $ambi 'scene-job.json') | ConvertFrom-Json
       $tracks = @($sc.tracks)
@@ -476,6 +488,7 @@ if ($Do -eq 'run') {
           $use = @($ts | ForEach-Object { Listen-Name $_.file }) + @(@(Get-Sources (Get-Saved)) | Where-Object { $_.group -ne 'stems' } | ForEach-Object { Listen-Name (To-Full $_.path) })
           Get-ChildItem -LiteralPath (Join-Path $ambi 'ecoute') -File -ErrorAction SilentlyContinue | Where-Object { $use -notcontains ($_.Name -replace '\.(guide\.js|mp3)$', '') } | Remove-Item -Force -ErrorAction SilentlyContinue
           Get-ChildItem -LiteralPath $ambi -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($Mix) + '-ambix-o\d\.(wv|wav)$') -and $_.FullName -ne $final } | Remove-Item -Force -ErrorAction SilentlyContinue
+          if ([string](Get-Saved).base -ne 'stems:sons') { Remove-Item -LiteralPath $sonsMus -Force -ErrorAction SilentlyContinue }   # refaite si on replace un son
         } else { Remove-Item -LiteralPath (Join-Path $ambi 'scene-job.json') -Force -ErrorAction SilentlyContinue }
         Log 'ETAPE terminé'
       } else { Remove-Item -LiteralPath $part, $guideTmp -Force -ErrorAction SilentlyContinue }

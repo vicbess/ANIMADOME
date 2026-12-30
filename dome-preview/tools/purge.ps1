@@ -27,7 +27,8 @@ function Get-Candidates {
   if (-not $busy -and (Test-Path -LiteralPath $sd)) {
     $reg = ''; $rf = Join-Path $mixDir 'ambisonie\reglages.json'; if (Test-Path -LiteralPath $rf) { $reg = [IO.File]::ReadAllText($rf, $utf8) }
     $sets = @{}
-    foreach ($d in Get-ChildItem -LiteralPath $sd -Directory -Force) { $r = $d.Name -replace '-(vents|reverb)$', ''; if (-not $sets.ContainsKey($r)) { $sets[$r] = @() }; $sets[$r] += $d }
+    foreach ($d in Get-ChildItem -LiteralPath $sd -Directory -Force) { if ($d.Name -eq 'sons') { if ($reg -notmatch '"base"\s*:\s*"stems:sons"') { $c += [pscustomobject]@{ p = $d.FullName; kind = 'sons reconnus'; why = 'l''ambisonie part du mix entier et ne s''en sert pas ; sans eux, plus aucun son reconnu ne peut être placé avant une nouvelle analyse' } }; continue }   # jamais compté comme un jeu de stems
+      $r = $d.Name -replace '-(vents|reverb)$', ''; if (-not $sets.ContainsKey($r)) { $sets[$r] = @() }; $sets[$r] += $d }
     if ($sets.Count) {
       $newest = $sets.Keys | Sort-Object { ($sets[$_] | Measure-Object LastWriteTime -Maximum).Maximum } -Descending | Select-Object -First 1
       foreach ($r in $sets.Keys) {

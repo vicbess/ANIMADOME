@@ -93,6 +93,16 @@ def main():
             else: i += 1
         L.append(', '.join('%s → %s' % (mms(x), mms(y)) for x, y in segs) or 'pas de passage de voix marqué')
     else: L.append('enveloppe de voix absente (stems.js)')
+    # --- sons reconnus (sons.js, tools/reconnaissance.py) : ce qu'on entend vraiment, et l'effet qui lui ressemble
+    sj = os.path.join(mix, 'sons.js')
+    if os.path.exists(sj):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from sons_familles import FAM, lire_js, passages
+        SO = lire_js(sj); isoles = (SO.get('x') or {}).get('sons', {}); L += ['', '## Sons reconnus dans la phase (reconnaissance automatique, à croiser avec le descriptif)']; n0 = len(L)
+        for k, q in passages(SO['ev']).items():
+            q = [x for x in q if x[1] > a and x[0] < b and x[2] >= .2]
+            if q and k in FAM: L.append('- **%s** : %s ; effets proches qui existent : %s%s%s' % (k, ', '.join('%s → %s (%.0f %%)' % (mm(max(a, x[0])), mm(min(b, x[1])), 100 * x[2]) for x in q[:12]), ', '.join('`%s`' % f for f in FAM[k]['fx']), ' ; suivi possible du son lui-même : `son:\'sn:%s\'`' % k if k in isoles else '', ' ; reconnaissance peu fiable' if FAM[k].get('faible') else ''))
+        if len(L) == n0: L.append('aucun')
+        else: L.append('→ RÈGLE (auteur, 30 déc. 2026) : par défaut, une animation ne suit pas les sons. Ne lier un effet à un son ci-dessus (`son:\'sn:<son>\'` pour la place, `src:\'sn:<son>\'` pour l\'intensité, `win` sur ses passages) que si le descriptif de la phase ou l\'auteur le demande.')
     # --- stems présents et direction gauche / droite (positions.js) : à croiser avec les instruments cités dans le descriptif
     L += ['', '## Stems présents dans la phase et leur direction']
     pj = os.path.join(mix, 'positions.js')
@@ -102,7 +112,7 @@ def main():
             q = s[int(a * 10):int(b * 10)]; p = np.array([(AL.index(c) - 32) / 31 for c in q if c != '0'])
             if not len(q) or len(p) < .03 * len(q): continue
             g, d = 100 * (p < -.06).mean(), 100 * (p > .06).mean(); L.append('- `%s` : présent %.0f %% du temps ; %s' % (k, 100 * len(p) / len(q), 'centré' if g + d < 15 else 'à gauche %.0f %%, à droite %.0f %%' % (g, d)))
-        L.append('→ un effet local suit son instrument tout seul (`son:\'wind\'` pour en choisir un autre, `son:0` pour le garder en place), avec un placement exagéré ; oiseaux : très marqué. Un son vraiment centré = effet sur tout le dôme.')
+        L.append('→ par défaut, un effet garde sa place (règle de l\'auteur) ; `son:\'wind\'` ou `son:1` seulement si on demande qu\'il aille du côté d\'un son (placement alors exagéré ; oiseaux : très marqué).')
     else: L.append('non mesurés : lancer tools/positions.py <dossier_mix>')
     # --- trous d'export et events déjà posés par l'auteur
     gaps = [(max(a, g0), min(b, g1)) for g0, g1 in A.get('gaps', []) if g1 > a and g0 < b]

@@ -402,12 +402,23 @@ public static class Srv {
     }
     else target = Path.GetFullPath(Path.Combine(md, "tracks", name));
     if (!target.StartsWith(md)) return "KO chemin refusé";
+    string vDn = null, vTitre = null; double vDur = 0;   // premier audio d'un mix tout juste créé (aucun audio, descriptif encore vierge) : il donne au mix sa durée et son format
+    if (kind == "audio" && !File.Exists(target)) {
+      string mj3 = Path.Combine(md, "mix.json"), t3 = File.Exists(mj3) ? File.ReadAllText(mj3, Encoding.UTF8) : ""; var d3 = Regex.Match(t3, "\"descriptif\"\\s*:\\s*\"(descriptif-[A-Za-z0-9_-]+\\.txt)\""); string f3 = d3.Success ? Path.Combine(md, d3.Groups[1].Value) : "";
+      var v3 = f3.Length > 0 && File.Exists(f3) ? Regex.Match(File.ReadAllText(f3, Encoding.UTF8), @"^\s*(.+) – DESCRIPTIF\s+=+\s+\[00:00 => \d\d:\d\d\] Début\s*$") : null;
+      if (v3 != null && v3.Success) {
+        if (!double.TryParse(c.Request.QueryString["dur"] ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out vDur) || vDur < 2) return "KO durée du fichier audio illisible"; if (vDur >= 6000) return "KO mix trop long : 99 min 59 s au plus (les phases sont notées mm:ss)";
+        vDn = d3.Groups[1].Value; vTitre = v3.Groups[1].Value.Trim();
+        if (Path.GetExtension(target).ToLower() != ext) { target = Path.Combine(md, "audio" + ext); }
+      }
+    }
     if (kind == "track" && reset) { string td = Path.GetDirectoryName(target); if (Directory.Exists(td) && Directory.GetFiles(td).Length > 0) { string od = Path.Combine(md, "pistes-remplacees"); Directory.CreateDirectory(od); try { Directory.Move(td, Path.Combine(od, DateTime.Now.ToString("yyyyMMdd-HHmmss"))); } catch (Exception exm) { return "KO anciennes pistes impossibles à mettre de côté : " + exm.Message; } } }   // nouveau lot de pistes : l'ancien n'est jamais effacé, il est mis de côté (« Fichiers inutiles » le propose)
     Directory.CreateDirectory(Path.GetDirectoryName(target)); string part = target + ".part"; long total = 0, limit = kind == "descriptif" ? 2L * 1024 * 1024 : 6L * 1024 * 1024 * 1024;
     try {
       using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write)) { byte[] buf = new byte[262144]; int n; var s = c.Request.InputStream; while ((n = s.Read(buf, 0, buf.Length)) > 0) { total += n; if (total > limit) throw new Exception("fichier trop volumineux (6 Go max)"); fs.Write(buf, 0, n); } }
       if (total == 0) { File.Delete(part); return "KO fichier vide"; }
       if (File.Exists(target)) File.Delete(target); File.Move(part, target);
+      if (vDn != null) { string mj4 = Path.Combine(md, "mix.json"); File.WriteAllText(mj4, new Regex("(\"audio\"\\s*:\\s*\")[^\"]*(\")").Replace(File.ReadAllText(mj4, Encoding.UTF8), "${1}" + Path.GetFileName(target) + "${2}", 1), new UTF8Encoding(false)); MixVide(md, vDn, vTitre, vDur); }
     } catch (Exception ex) { try { File.Delete(part); } catch { } return "KO envoi interrompu : " + ex.Message; }
     return "OK " + (kind == "audio" ? "audio" : kind == "descriptif" ? "descriptif" : "piste") + " enregistré(e) (" + (kind == "descriptif" ? (total / 1024) + " Ko" : (total / 1048576) + " Mo") + ")";
   }
@@ -425,10 +436,11 @@ public static class Srv {
       if (tracks && !(Directory.Exists(Path.Combine(md, "tracks")) && Directory.GetFiles(Path.Combine(md, "tracks")).Length > 0)) return "KO aucune piste envoyée";
       string log = Path.Combine(md, "analysis.log"); File.WriteAllText(log, "", new UTF8Encoding(false));
       var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "run-analysis.ps1") + "\" -MixDir \"" + md + "\"" + (tracks ? " -Tracks" : ""));
-      psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = root;
+      psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true;   // entrée fermée : héritée du serveur, elle bloquait BirdNET sans fin
+      psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = root;
       var p = new System.Diagnostics.Process(); p.StartInfo = psi; object ll = new object();
       System.Diagnostics.DataReceivedEventHandler h = (s, ev) => { if (ev.Data != null) lock (ll) { try { File.AppendAllText(log, ev.Data + "\n", new UTF8Encoding(false)); } catch { } } };
-      p.OutputDataReceived += h; p.ErrorDataReceived += h; p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); _an = p; _anMix = mix;
+      p.OutputDataReceived += h; p.ErrorDataReceived += h; p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); _an = p; _anMix = mix;
       return "OK analyse lancée";
     }
   }
@@ -455,7 +467,14 @@ public static class Srv {
     return true;
   }
   static bool GitOk(string root) { try { int c; Git(RepoRoot(root), "--version", out c); return c == 0; } catch (Exception) { return false; } }
-  static string ToolsStatus(string root) { return "{\"ffmpeg\":" + (FindFfmpeg() != null ? "true" : "false") + ",\"git\":" + (GitOk(root) ? "true" : "false") + ",\"analysis\":" + (AnalysisToolsOk(root) ? "true" : "false") + ",\"ytdlp\":" + (FindExe("yt-dlp.exe", "yt-dlp.yt-dlp_*") != null ? "true" : "false") + "}"; }
+  static bool SonsOk(string root, string t) {   // outils de reconnaissance des sons (cases de Select Audio files) : contrôle rapide par la présence des dossiers et des modèles
+    string aa = Path.Combine(RepoRoot(root), "audio-analysis"), sp = Path.Combine(aa, "venv-reco", "Lib", "site-packages"); if (!Directory.Exists(sp)) return false;
+    if (t == "animaux") return File.Exists(Path.Combine(aa, "venv-reco", "Scripts", "birdnet-analyze.exe"));
+    if (t == "bruits") return Directory.Exists(Path.Combine(sp, "timm")) && File.Exists(Path.Combine(aa, "PretrainedSED", "resources", "BEATs_strong_1.pt"));
+    if (t == "ambiance") return Directory.Exists(Path.Combine(sp, "transformers")) && Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "huggingface", "hub", "models--laion--larger_clap_general", "snapshots"));
+    return t == "titres" && Directory.Exists(Path.Combine(sp, "shazamio"));
+  }
+  static string ToolsStatus(string root) { string so = ""; foreach (string t in new string[] { "animaux", "bruits", "ambiance", "titres" }) so += ",\"" + t + "\":" + (SonsOk(root, t) ? "true" : "false"); return "{\"ffmpeg\":" + (FindFfmpeg() != null ? "true" : "false") + ",\"git\":" + (GitOk(root) ? "true" : "false") + ",\"analysis\":" + (AnalysisToolsOk(root) ? "true" : "false") + ",\"ytdlp\":" + (FindExe("yt-dlp.exe", "yt-dlp.yt-dlp_*") != null ? "true" : "false") + so + "}"; }
   static System.Diagnostics.Process _ti; static StringBuilder _tiLog = new StringBuilder(); static object _tiLock = new object(); static string _tiName = "";
   static string ToolInstall(string root, string tool) {
     lock (_tiLock) {
@@ -465,12 +484,13 @@ public static class Srv {
       else if (tool == "ytdlp") args = "-NoProfile -Command \"winget install --id yt-dlp.yt-dlp -e --silent --accept-package-agreements --accept-source-agreements\"";
       else if (tool == "git") args = "-NoProfile -Command \"winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements\"";
       else if (tool == "analysis") args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "install-analysis.ps1") + "\"";
+      else if (Regex.IsMatch(tool ?? "", @"^(animaux|bruits|ambiance|titres)(,(animaux|bruits|ambiance|titres)){0,3}$")) args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "tools", "install-sons.ps1") + "\" -Outils " + tool;
       else return "KO outil inconnu";
       _tiLog.Clear();
-      var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = root;
+      var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe", args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = root;
       var p = new System.Diagnostics.Process(); p.StartInfo = psi;
       System.Diagnostics.DataReceivedEventHandler h = (s0, ev) => { if (ev.Data != null) lock (_tiLock) { _tiLog.AppendLine(ev.Data); if (_tiLog.Length > 20000) _tiLog.Remove(0, _tiLog.Length - 12000); } };
-      p.OutputDataReceived += h; p.ErrorDataReceived += h; p.Start(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); _ti = p; _tiName = tool;
+      p.OutputDataReceived += h; p.ErrorDataReceived += h; p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); _ti = p; _tiName = tool;
       return "OK installation lancée";
     }
   }
@@ -480,27 +500,45 @@ public static class Srv {
       return "{\"running\":" + (running ? "true" : "false") + ",\"exit\":" + code + ",\"tool\":" + Json(_tiName) + ",\"log\":" + Json(log) + "}";
     }
   }
-  // ---------- Nouveau mix (case « Créer un nouveau mix » de Select Audio files) : dossier mixes/<slug>/ avec mix.json, descriptif, fxmap.js et une analyse vide ----------
+  // ---------- Titres et artistes (« Artistes et morceaux ») : tools/titres.py, une recherche à la fois, lancée et arrêtée par la page ----------
+  static System.Diagnostics.Process _tr; static string _trMix = ""; static bool _trStop; static readonly StringBuilder _trLog = new StringBuilder(); static readonly object TrLock = new object();
+  static string Titres(string root, string act, string mix) {
+    if (!Regex.IsMatch(mix ?? "", @"^[A-Za-z0-9_-]{1,40}$")) return "KO mix invalide"; string md = Path.Combine(root, "mixes", mix); if (!File.Exists(Path.Combine(md, "mix.json"))) return "KO mix introuvable";
+    lock (TrLock) {
+      bool running = _tr != null && !_tr.HasExited;
+      if (act == "stop") { if (running && _trMix == mix) { _trStop = true; try { _tr.Kill(); } catch (Exception) { } } return "OK"; }
+      if (act == "start") {
+        if (running) return "KO une recherche est déjà en cours (" + _trMix + ")"; if (!SonsOk(root, "titres")) return "KO shazamio n'est pas installé"; string ff = FindFfmpeg(); if (ff == null) return "KO ffmpeg n'est pas installé";
+        var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(RepoRoot(root), "audio-analysis", "venv-reco", "Scripts", "python.exe"), "-X utf8 \"" + Path.Combine(root, "tools", "titres.py") + "\" \"" + md + "\"");
+        psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = root; psi.EnvironmentVariables["PATH"] = Path.GetDirectoryName(ff) + ";" + psi.EnvironmentVariables["PATH"];
+        var p = new System.Diagnostics.Process(); p.StartInfo = psi; lock (_trLog) { _trLog.Clear(); }
+        System.Diagnostics.DataReceivedEventHandler h = (s0, ev) => { if (ev.Data != null) lock (_trLog) { _trLog.AppendLine(ev.Data); } };
+        p.OutputDataReceived += h; p.ErrorDataReceived += h; p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine(); _tr = p; _trMix = mix; _trStop = false; return "OK recherche lancée";
+      }
+      if (_trMix != mix) return "{\"running\":false,\"exit\":-1,\"stop\":false,\"log\":\"\"}";
+      int code = _tr != null && !running ? _tr.ExitCode : -1; string lg; lock (_trLog) { lg = _trLog.ToString(); } if (lg.Length > 20000) lg = lg.Substring(lg.Length - 20000);
+      return "{\"running\":" + (running ? "true" : "false") + ",\"exit\":" + code + ",\"stop\":" + (_trStop ? "true" : "false") + ",\"log\":" + Json(lg) + "}";
+    }
+  }
+  // ---------- Nouveau mix (titre seul) : dossier mixes/<slug>/ avec mix.json, descriptif, fxmap.js et une analyse vide ; durée provisoire d'une minute, remplacée par celle du premier audio choisi (UploadFile) ----------
+  static void MixVide(string md, string dn, string titre, double dur) {   // descriptif d'une seule phase et analyse vide (silence) : la page fonctionne tout de suite ; l'analyse du son les remplace
+    var u8 = new UTF8Encoding(false); int secs = (int)Math.Ceiling(dur), frames = secs * 10; string low = string.Join(",", System.Linq.Enumerable.Repeat("-120", frames)), zero = string.Join(",", System.Linq.Enumerable.Repeat("0", frames));
+    File.WriteAllText(Path.Combine(md, dn), titre + " – DESCRIPTIF\n\n======================================================================\n\n[00:00 => " + (secs / 60).ToString("00") + ":" + (secs % 60).ToString("00") + "] Début\n", u8);
+    File.WriteAllText(Path.Combine(md, "features.js"), "window.FEATURES={hop:0.1,frames:" + frames + ",rms:[" + low + "],sub:[" + zero + "],bass:[" + zero + "],lowmid:[" + zero + "],mid:[" + zero + "],high:[" + zero + "],flux:[" + zero + "]};", u8);
+  }
   static string MixNew(string body, string root) {
-    string[] a = (body ?? "").Replace("\r", "").Split('\n'); if (a.Length < 3) return "KO requête incomplète";
-    string title = a[0].Trim(), ext = a[1].Trim().ToLower(); double dur;
+    string title = (body ?? "").Replace("\r", "").Split('\n')[0].Trim();
     if (!Regex.IsMatch(title, @"^[\p{L}\p{N} _\-'&+()]{1,40}$")) return "KO nom du mix : 1 à 40 caractères (lettres, chiffres, espaces, - _ ' & + ( ))";
-    if (Array.IndexOf(new string[] { ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aif", ".aiff" }, ext) < 0) return "KO format audio non pris en charge";
-    if (!double.TryParse(a[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dur) || dur < 2) return "KO durée du fichier audio illisible"; if (dur >= 6000) return "KO mix trop long : 99 min 59 s au plus (les phases sont notées mm:ss)";
     var sb = new StringBuilder(); foreach (char ch in title.Normalize(NormalizationForm.FormD).ToLowerInvariant()) { if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_') sb.Append(ch); else if ((ch == ' ' || ch == '-') && sb.Length > 0 && sb[sb.Length - 1] != '-') sb.Append('-'); }
     string slug = sb.ToString().Trim('-'); if (slug.Length == 0) return "KO nom du mix sans lettre ni chiffre";
     lock (Lock) {
       string mixes = Path.GetFullPath(Path.Combine(root, "mixes")), md = Path.Combine(mixes, slug);
       if (Directory.Exists(md) || File.Exists(md)) return "KO un mix « " + slug + " » existe déjà";
-      Directory.CreateDirectory(md); var u8 = new UTF8Encoding(false); int secs = (int)Math.Ceiling(dur), frames = secs * 10;
-      string audio = "audio" + ext, dn = "descriptif-" + slug + ".txt", up = title.ToUpperInvariant();
-      File.WriteAllText(Path.Combine(md, "mix.json"), "{\n    \"slug\":  " + Json(slug) + ",\n    \"title\":  " + Json(up) + ",\n    \"audio\":  " + Json(audio) + ",\n    \"descriptif\":  " + Json(dn) + "\n}", u8);
-      File.WriteAllText(Path.Combine(md, dn), up + " – DESCRIPTIF\n\n======================================================================\n\n[00:00 => " + (secs / 60).ToString("00") + ":" + (secs % 60).ToString("00") + "] Début\n", u8);
+      Directory.CreateDirectory(md); var u8 = new UTF8Encoding(false); string dn = "descriptif-" + slug + ".txt", up = title.ToUpperInvariant();
+      File.WriteAllText(Path.Combine(md, "mix.json"), "{\n    \"slug\":  " + Json(slug) + ",\n    \"title\":  " + Json(up) + ",\n    \"audio\":  " + Json("audio.wav") + ",\n    \"descriptif\":  " + Json(dn) + "\n}", u8);
+      MixVide(md, dn, up, 60);
       File.WriteAllText(Path.Combine(md, "fxmap.js"), "window.FXMAP={phases:{},events:{}};", u8);
       File.WriteAllText(Path.Combine(md, "CONTEXT.md"), "# " + up + " : contexte du mix\n\nIntention artistique, palette, règles de l'auteur, décisions durables.\n", u8);
-      // analyse vide (silence) : la page fonctionne tout de suite ; l'analyse du son la remplace
-      string low = string.Join(",", System.Linq.Enumerable.Repeat("-120", frames)), zero = string.Join(",", System.Linq.Enumerable.Repeat("0", frames));
-      File.WriteAllText(Path.Combine(md, "features.js"), "window.FEATURES={hop:0.1,frames:" + frames + ",rms:[" + low + "],sub:[" + zero + "],bass:[" + zero + "],lowmid:[" + zero + "],mid:[" + zero + "],high:[" + zero + "],flux:[" + zero + "]};", u8);
       return "OK " + slug;
     }
   }
@@ -558,12 +596,13 @@ public static class Srv {
       return "OK";
     }
   }
-  static string JsonList(List<string> l) { var sb = new StringBuilder("["); for (int i = 0; i < l.Count; i++) { if (i > 0) sb.Append(','); sb.Append(Json(l[i].Replace("\t", "\u0001")).Replace("\u0001", "\\t")); } return sb.Append(']').ToString(); }
+  static string JsonList(List<string> l) { var sb = new StringBuilder("["); for (int i = 0; i < l.Count; i++) { if (i > 0) sb.Append(','); sb.Append(JsonTab(l[i])); } return sb.Append(']').ToString(); }
+  static string JsonTab(string s) { return Json((s ?? "").Replace("\t", "\uE000")).Replace("\uE000", "\\t"); }   // garde les tabulations, qui séparent les champs (un caractère de contrôle serait effacé par Json : titres et qualités illisibles)
   static string YtStatus(string desk) {
     var p = _yt; bool running = p != null && !p.HasExited; if (p != null && !running) p.WaitForExit();   // vide les derniers messages
     int code = (p != null && !running) ? p.ExitCode : -1;
     lock (_ytMsg) {
-      return "{\"installed\":" + (FindExe("yt-dlp.exe", "yt-dlp.yt-dlp_*") != null ? "true" : "false") + ",\"deno\":" + (FindExe("deno.exe", "DenoLand.Deno_*") != null ? "true" : "false") + ",\"desktop\":" + Json(desk) + ",\"mode\":" + Json(_ytMode) + ",\"running\":" + (running ? "true" : "false") + ",\"cancelled\":" + (_ytCancelled ? "true" : "false") + ",\"exit\":" + code + ",\"dir\":" + Json(_ytDir) + ",\"prog\":" + Json(_ytProg.Replace("\t", "\u0001")).Replace("\u0001", "\\t") + ",\"items\":" + JsonList(_ytItems) + ",\"files\":" + JsonList(_ytFiles) + ",\"messages\":" + JsonList(_ytMsg) + "}";
+      return "{\"installed\":" + (FindExe("yt-dlp.exe", "yt-dlp.yt-dlp_*") != null ? "true" : "false") + ",\"deno\":" + (FindExe("deno.exe", "DenoLand.Deno_*") != null ? "true" : "false") + ",\"desktop\":" + Json(desk) + ",\"mode\":" + Json(_ytMode) + ",\"running\":" + (running ? "true" : "false") + ",\"cancelled\":" + (_ytCancelled ? "true" : "false") + ",\"exit\":" + code + ",\"dir\":" + Json(_ytDir) + ",\"prog\":" + JsonTab(_ytProg) + ",\"items\":" + JsonList(_ytItems) + ",\"files\":" + JsonList(_ytFiles) + ",\"messages\":" + JsonList(_ytMsg) + "}";
     }
   }
   // ---------- IA « sur demande » : bouton « Connecter l'IA » du prompteur. Le serveur lance Claude Code sans fenêtre pour chaque prompt envoyé après la connexion.
@@ -945,6 +984,7 @@ public static class Srv {
         } catch (Exception kex) { kr = "KO " + kex.Message; }
         byte[] kb = Encoding.UTF8.GetBytes(kr); c.Response.ContentType = "text/plain; charset=utf-8"; c.Response.ContentLength64 = kb.Length; c.Response.OutputStream.Write(kb, 0, kb.Length); c.Response.Close(); return;
       }
+      if (ap == "/api/titres") { string tt; try { tt = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : Titres(root, c.Request.QueryString["do"] ?? "status", c.Request.QueryString["mix"]); } catch (Exception ex3) { tt = "KO erreur : " + ex3.Message; } byte[] tb = Encoding.UTF8.GetBytes(tt); c.Response.ContentType = (tt.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = tb.Length; c.Response.OutputStream.Write(tb, 0, tb.Length); c.Response.Close(); return; }
       if (ap == "/api/ai") { string ar; try { ar = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : Ai(c.Request.QueryString["do"] ?? "status", root); } catch (Exception ex2) { ar = "KO erreur : " + ex2.Message; } byte[] arb = Encoding.UTF8.GetBytes(ar); c.Response.ContentType = (ar.StartsWith("{") ? "application/json" : "text/plain") + "; charset=utf-8"; c.Response.Headers["Cache-Control"] = "no-store"; c.Response.ContentLength64 = arb.Length; c.Response.OutputStream.Write(arb, 0, arb.Length); c.Response.Close(); return; }
       if (ap == "/api/upload") {
         string up = c.Request.Headers["X-Animadome"] != "1" || c.Request.HttpMethod != "POST" ? "KO requête refusée" : UploadFile(c, root, c.Request.QueryString["mix"], c.Request.QueryString["kind"], c.Request.QueryString["name"], c.Request.QueryString["reset"] == "1");

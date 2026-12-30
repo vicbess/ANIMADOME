@@ -1,5 +1,5 @@
 /* Tutoriels : un seul « ? », au bout des onglets. Il ouvre l'étape qui correspond à l'onglet ; toutes les étapes sont dans la colonne de gauche.
-   Images : docs/img/guide-*.gif et guide.json, produits par tools/guide-gifs.py (les mêmes GIF que dans le README). On avance à la main ; dans une étape animée, les images tournent en boucle. */
+   Images : docs/img/guide-*.gif et guide.json, produits par tools/guide-gifs.py (les mêmes GIF que dans le README). Rien ne défile tout seul (demande de l'auteur, 30 déc. 2026) : « Suivant », « Précédent », les flèches ou un clic sur l'image ; une étape animée devient 4 images fixes. */
 (function(){
   if(window.EMBED) return;
   const css=document.createElement('style');
@@ -13,8 +13,8 @@
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs'); if(!tabs) return;
   const mode=c=>side.classList.contains(c), here=()=>mode('ytmode')?'son':mode('ambimode')?'ambi':document.body.classList.contains('cmpOn')?'recul':mode('logmode')||mode('eventmode')?'events':'phases';
   async function show(id){ if(document.getElementById('gifHelp')) return; const m=document.createElement('div'); m.id='gifHelp'; document.body.appendChild(m);
-    let L=[], c=0, i=0, dec=null, timer=0, tour=0;
-    const end=()=>{ tour++; clearTimeout(timer); removeEventListener('keydown',key,true); m.remove(); };
+    let L=[], c=0, i=0, dec=null, tour=0;
+    const end=()=>{ tour++; removeEventListener('keydown',key,true); m.remove(); };
     const key=e=>{ e.stopImmediatePropagation(); if(e.key==='F5') return; e.preventDefault(); if(e.key==='Escape') end(); else if(e.key==='ArrowRight'||e.key===' ') go(1); else if(e.key==='ArrowLeft') go(-1); };
     addEventListener('keydown',key,true); m.onclick=e=>{ if(e.target===m) end(); };
     try{ L=(await fetch('docs/img/guide.json?'+Date.now(),{cache:'no-store'}).then(r=>r.json())).etapes; if(!window.ImageDecoder) throw 0; }catch(e){ m.textContent='Tutoriels introuvables.'; return; }
@@ -22,13 +22,15 @@
     m.innerHTML='<div class="chap"><b>Tutoriels</b>'+L.map((x,k)=>'<button data-c="'+k+'"><i>'+(k+1)+'</i><span></span></button>').join('')+'</div><div class="vue"><canvas></canvas><div class="nav"><button class="chip" data-s="-1">◀ Précédent</button><span></span><button class="chip" data-s="1">Suivant ▶</button><button class="chip" data-s="0">Fermer</button></div></div>';
     m.querySelectorAll('.chap span').forEach((s,k)=>{ s.textContent=L[k].titre; });
     const cv=m.querySelector('canvas'), nav=m.querySelector('.nav'), paint=async f=>{ const im=(await dec.decode({ frameIndex:f })).image; if(cv.width!==im.displayWidth||cv.height!==im.displayHeight){ cv.width=im.displayWidth; cv.height=im.displayHeight; } cv.getContext('2d').drawImage(im,0,0); im.close(); };
-    async function draw(){ const my=++tour, n=L[c].images, a=n.slice(0,i).reduce((s,x)=>s+x,0); clearTimeout(timer);
+    /* images à montrer ; l'enregistrement du GIF fusionne les images identiques de suite : l'écart avec guide.json est retiré à l'étape animée */
+    const vues=(x,total)=>{ const N=x.images.slice(), g=N.indexOf(Math.max(...N)); N[g]=Math.max(1,N[g]+total-N.reduce((s,n)=>s+n,0)); let a=0; x.vues=N.flatMap(n=>{ const d=a; a+=n; return n<5?Array.from({length:n},(_,k)=>d+k):[0,1,2,3].map(k=>d+Math.floor((k+.5)*n/4)); }); };
+    async function draw(){ const n=L[c].vues; ++tour;
       nav.children[1].textContent=(i+1)+' / '+n.length; nav.children[0].disabled=!c&&!i; nav.children[2].disabled=c===L.length-1&&i===n.length-1; nav.children[2].textContent=i===n.length-1&&c<L.length-1?'Étape suivante ▶':'Suivant ▶';
       m.querySelectorAll('.chap button').forEach((b,k)=>b.classList.toggle('on',k===c));
-      const loop=async f=>{ if(my!==tour) return; await paint(a+f); if(n[i]>1&&my===tour) timer=setTimeout(()=>loop((f+1)%n[i]),L[c].pas||220); }; await loop(0); }
-    async function open(k,j){ c=k; const my=++tour; clearTimeout(timer); const r=await fetch('docs/img/'+L[k].fichier+'?'+L[k].version); if(!r.ok){ nav.children[1].textContent='image introuvable'; return; }
-      const d=new ImageDecoder({ data:await r.arrayBuffer(), type:'image/gif' }); await d.tracks.ready; await d.completed; if(my!==tour||!m.isConnected) return; dec=d; i=j<0?L[k].images.length-1:j; await draw(); }
-    const go=s=>{ if(!dec) return; const j=i+s; if(j>=0&&j<L[c].images.length){ i=j; draw(); } else if(L[c+s]) open(c+s,s<0?-1:0); };
+      await paint(n[i]); }
+    async function open(k,j){ c=k; const my=++tour; const r=await fetch('docs/img/'+L[k].fichier+'?'+L[k].version); if(!r.ok){ nav.children[1].textContent='image introuvable'; return; }
+      const d=new ImageDecoder({ data:await r.arrayBuffer(), type:'image/gif' }); await d.tracks.ready; await d.completed; if(my!==tour||!m.isConnected) return; dec=d; vues(L[k],d.tracks.selectedTrack.frameCount); i=j<0?L[k].vues.length-1:j; await draw(); }
+    const go=s=>{ if(!dec) return; const j=i+s; if(j>=0&&j<L[c].vues.length){ i=j; draw(); } else if(L[c+s]) open(c+s,s<0?-1:0); };
     m.addEventListener('click',e=>{ const b=e.target.closest('button'); if(e.target===cv){ go(1); return; } if(!b) return; b.blur(); if(b.dataset.c!==undefined) open(+b.dataset.c,0); else if(b.dataset.s==='0') end(); else go(+b.dataset.s); });
     open(Math.max(0,L.findIndex(x=>x.id===id)),0); }
   const b=document.createElement('button'); b.type='button'; b.className='helpQ'; b.textContent='?'; b.title='Tutoriels : créer un spectacle étape par étape'; b.onclick=e=>{ e.stopPropagation(); b.blur(); show(here()); }; tabs.appendChild(b);

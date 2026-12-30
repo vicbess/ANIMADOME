@@ -77,7 +77,9 @@ def main():
         R = {}
         for f in glob.glob(os.path.join(glob.escape(amb), '*', '*.*')):
             if not f.lower().endswith(('.wav', '.flac')): continue
-            d = os.path.basename(os.path.dirname(f)); r = d[:-6] if d.endswith('-vents') else d[:-7] if d.endswith('-reverb') else d; R.setdefault(r, []).append(f)
+            d = os.path.basename(os.path.dirname(f))
+            if d == 'sons': continue   # sons reconnus isolés (extraire-sons.py) : pas un jeu de stems
+            r = d[:-6] if d.endswith('-vents') else d[:-7] if d.endswith('-reverb') else d; R.setdefault(r, []).append(f)
         R = {r: fs for r, fs in R.items() if (not piste or r == piste) and bon(fs[0])}
         if R:
             piste = max(R, key=lambda r: max(os.path.getmtime(f) for f in R[r]))

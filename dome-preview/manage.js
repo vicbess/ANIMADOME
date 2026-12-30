@@ -80,7 +80,7 @@
   const item=(t,title,fn)=>{ const b=document.createElement('button'); b.className='chip'; b.textContent=t; b.title=title; b.onclick=fn; return b; };
   const withId=(id,b)=>{ b.id=id; return b; };
   for(const id of ['btnAudio','btnPurge']){ const b=document.getElementById(id); if(b) menu.appendChild(b); }
-  menu.prepend(withId('mixNew',item('Créer nouveau mix','Nouveau mix : son nom, son audio et ses pistes à analyser',()=>{ const b=document.getElementById('btnAudio'); if(b){ b.dataset.nouveau='1'; b.click(); } })));
+  menu.prepend(withId('mixNew',item('Créer nouveau mix','Nouveau mix : choisis son titre ; son audio se choisit ensuite dans « Select Audio files »',()=>nouveauMix())));
   menu.append(withId('mixDesc',item('Description globale du mix','Texte général du mix (10 lignes max), pris en compte par toute création d’animation',()=>openDesc())), withId('mixPal',item('Nuancier du mix','Couleurs du mix, dont s’inspire toute création d’animation',()=>openNuancier())));
   const close=()=>{ menu.hidden=true; };
   btn.onclick=()=>{ btn.blur(); if(!menu.hidden){ close(); return; } const r=btn.getBoundingClientRect(); menu.style.left=r.left+'px'; menu.style.top=(r.bottom+6)+'px'; menu.hidden=false; };
@@ -98,11 +98,75 @@
       w.m.appendChild(pop); pop.onclick=e=>{ const b=e.target.closest('button'); if(e.target===pop){ pop.remove(); return; } if(!b) return; pop.remove(); if(b.dataset.v==='1') w.m.querySelector('#mxOk').click(); else w.end(); }; }; }
   function wire(w,change){ const q=s=>w.m.querySelector(s); q('#mxOk').onclick=async()=>{ q('#mxOk').disabled=true; try{ await save(change()); w.end(); }catch(e){ q('#mxMsg').textContent='⚠ '+e.message; q('#mxOk').disabled=false; } }; }
 
+  /* ---------- « Description auto » : texte écrit sur place (sans IA) à partir de l'analyse du son et / ou du nuancier ---------- */
+  const mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'), liste=L=>L.length<2?L.join(''):L.slice(0,-1).join(', ')+' et '+L[L.length-1], maj1=s=>s.charAt(0).toUpperCase()+s.slice(1);
+  /* un mix tout juste créé a une analyse vide (silence) : elle ne compte pas comme faite */
+  const analyseFaite=()=>{ const F=window.FEATURES; return !!(F&&F.rms&&F.rms.some(v=>v>-50)&&window.STEMS&&(STEMS.drums||STEMS.bass)); };
+  /* tempo : période la plus régulière entre les frappes (kicks et hits) ; 0 si rien de net */
+  function tempo(on){ if(on.length<60) return 0; const N=1200, H=new Float32Array(N); for(let i=0;i<on.length;i++) for(let j=i+1;j<on.length;j++){ const d=Math.round((on[j]-on[i])*100); if(d>=N) break; H[d]++; }
+    const at=x=>{ const i=Math.round(x); return (H[i-1]||0)+(H[i]||0)+(H[i+1]||0); }, sc=[]; for(let b=60;b<=180;b+=.5){ const p=6000/b; let s=0, n=0; for(let k=1;k*p<N-2;k++){ s+=at(k*p)-(at((k-.5)*p)*.5); n++; } sc.push([s/n,b]); }
+    const m=sc.reduce((a,x)=>a+x[0],0)/sc.length, sd=Math.sqrt(sc.reduce((a,x)=>a+(x[0]-m)*(x[0]-m),0)/sc.length); sc.sort((a,b)=>b[0]-a[0]); return sc[0][0]>m+3*sd?Math.round(sc[0][1]):0; }
+  function lireSon(){ const F=window.FEATURES, S=window.STEMS||{}, h=F.hop||.1, n=Math.floor(F.rms.length*h), per=Math.round(1/h);
+    const sec=a=>{ const o=new Float32Array(n).fill(-60); if(a) for(let i=0;i<n;i++){ let p=0, c=0; for(let k=i*per;k<(i+1)*per&&k<a.length;k++){ p+=Math.pow(10,Math.max(-60,a[k])/10); c++; } if(c) o[i]=10*Math.log10(p/c); } return o; };
+    const st=k=>S[k]&&S[k].v?sec(S[k].v):null, vol=sec(F.rms), D={ vol, drums:st('drums'), bass:st('bass'), voix:st('vocals') };
+    const kick=S.kick||[], hit=S.hit||[], dens=a=>{ const o=new Float32Array(n); a.forEach(t=>{ if(t<n) o[Math.floor(t)]++; }); return o; }; D.kick=dens(kick);
+    const lisse=(a,r)=>a.map((_,i)=>{ let s=0, c=0; for(let k=Math.max(0,i-r);k<=Math.min(n-1,i+r);k++){ s+=a[k]; c++; } return s/c; });
+    const lisse2=(a,r)=>a.map((_,i)=>{ let s=0, c=0; for(let k=Math.max(0,i-r);k<=Math.min(a.length-1,i+r);k++){ s+=Math.max(-60,a[k]); c++; } return s/c; });
+    /* découpage en 6 passages au plus : programmation dynamique, coupures là où volume, batterie, basse et kicks changent vraiment */
+    const X=['vol','drums','bass','kick'].filter(k=>D[k]).map(k=>{ const a=lisse(D[k],Math.max(2,Math.round(n/250))), m=a.reduce((x,y)=>x+y,0)/n, s=Math.sqrt(a.reduce((x,y)=>x+(y-m)*(y-m),0)/n)||1; return a.map(v=>(v-m)/s); });
+    const pas=Math.max(1,Math.round(n/400)), B=Math.floor(n/pas), min=Math.max(2,Math.round(Math.max(7,n/22)/pas)), cum=X.map(a=>{ const c=new Float64Array(B+1), q=new Float64Array(B+1); for(let i=0;i<B;i++){ let v=0; for(let k=0;k<pas;k++) v+=a[i*pas+k]/pas; c[i+1]=c[i]+v; q[i+1]=q[i]+v*v; } return [c,q]; });
+    const cout=(i,j)=>cum.reduce((s,[c,q])=>{ const d=c[j]-c[i]; return s+q[j]-q[i]-d*d/(j-i); },0), tot=cout(0,B)||1; let P=[Array.from({ length:B+1 },(_,j)=>j>=min?cout(0,j):Infinity)], R=[[]], K=1;
+    for(let k=1;k<6;k++){ const p=new Array(B+1).fill(Infinity), r=[]; for(let j=(k+1)*min;j<=B;j++) for(let i=k*min;i<=j-min;i++){ const c=P[k-1][i]+cout(i,j); if(c<p[j]){ p[j]=c; r[j]=i; } } P.push(p); R.push(r); if(P[k-1][B]-p[B]>.008*tot) K=k+1; }
+    const cut=[B]; for(let k=K-1,j=B;k>0;k--){ j=R[k][j]; cut.unshift(j); } cut.unshift(0);
+    const moy=(a,i,j)=>{ let s=0; for(let k=i;k<j;k++) s+=a[k]; return s/Math.max(1,j-i); }, tri=a=>Float32Array.from(a).sort(), q=(a,p)=>a[Math.min(n-1,Math.floor(p*n))], tv=tri(vol);
+    const haut=a=>q(tri(a),.9), hd=D.drums&&haut(D.drums), hb=D.bass&&haut(D.bass), part=(a,s,i,j)=>{ let c=0; for(let k=i;k<j;k++) if(a[k]>s) c++; return c/Math.max(1,j-i); };
+    const seg=[]; for(let k=0;k<cut.length-1;k++){ const i=cut[k]*pas, j=k===cut.length-2?n:cut[k+1]*pas, L=j-i, t=Math.max(2,Math.floor(L/4));
+      seg.push({ i, j, vol:moy(vol,i,j), dr:D.drums?part(D.drums,Math.max(hd-14,-45),i,j):0, ba:D.bass?part(D.bass,Math.max(hb-14,-45),i,j):0, vx:D.voix?part(D.voix,-28,i,j):0, kd:moy(D.kick,i,j), pente:moy(vol,j-t,j)-moy(vol,i,i+t) }); }
+    /* énergie d'un passage : volume et densité de kicks, comparés aux autres passages du même mix */
+    const kM=Math.max(...seg.map(s=>s.kd),.01), v0=q(tv,.1), v1=q(tv,.95); seg.forEach(s=>{ s.en=.55*Math.max(0,Math.min(1,(s.vol-v0)/(v1-v0||1)))+.25*s.kd/kM+.2*s.dr; });
+    /* coupures nettes : le volume tombe de 14 dB au moins puis revient (hors début et fin) */
+    const coup=[], fin=lisse2(F.rms,Math.round(.2/h)), lim=q(tv,.4), u=Math.round(1/h); for(let i=4*u;i<fin.length-5*u;i++){ const v=fin[i]; let av=-99, ap=-99; for(let k=1;k<=2*u;k++){ av=Math.max(av,fin[i-k]); ap=Math.max(ap,fin[i+k]); } const f=Math.min(av,ap)-v; if(f<14||av<lim) continue; const l=coup[coup.length-1]; if(l&&i*h-l.t<8){ if(f>l.f) l.t=i*h, l.f=f; } else coup.push({ t:i*h, f }); }
+    /* départs : le volume monte d'un coup et tient */
+    const dep=[]; for(let i=6;i<n-8;i++){ const g=moy(vol,i,i+6)-moy(vol,i-5,i); if(g>5&&moy(vol,i,i+6)>q(tv,.6)) dep.push({ t:i, f:g }); } const top=[]; dep.sort((a,b)=>b.f-a.f).forEach(d=>{ if(top.length<4&&top.every(o=>Math.abs(o.t-d.t)>Math.max(8,n/40))) top.push(d); });
+    /* tempo : sur un mix long (plusieurs morceaux) il n'est écrit que si l'analyse trouve le même, au double près */
+    const b=tempo([...new Set([...kick,...hit])].sort((a,b)=>a-b)), pareil=[.5,1,2].some(x=>Math.abs(b*x-(S.bpm||0))<3);
+    return { n, seg, ecart:q(tv,.9)-q(tv,.1), coup:coup.sort((a,b)=>b.f-a.f).slice(0,4).map(c=>c.t).sort((a,b)=>a-b), dep:top.map(d=>d.t).sort((a,b)=>a-b), bpm:n<600||pareil?b:0 }; }
+  /* sons reconnus nets (un son douteux n'est pas écrit) : le plus présent d'abord */
+  function lireReconnus(){ const G={}; ((window.SONS&&SONS.ev)||[]).forEach(e=>{ if(e.s<.35) return; const g=G[e.k.replace(/ rythme$/,'')]=G[e.k.replace(/ rythme$/,'')]||{ d:0, t:e.t }; g.d+=(e.e-e.t)*e.s; g.t=Math.min(g.t,e.t); }); return Object.entries(G).filter(x=>x[1].d>1).sort((a,b)=>b[1].d-a[1].d).slice(0,5).map(([k,g])=>k+' (dès '+mmss(g.t)+')'); }
+  const TEINTE=[[12,'rose'],[34,'rouge'],[62,'orange'],[84,'ambre'],[112,'jaune'],[132,'vert anis'],[168,'vert'],[188,'turquoise'],[222,'cyan'],[250,'bleu ciel'],[280,'bleu'],[312,'violet'],[342,'magenta'],[361,'rose']];
+  const nomCol=c=>{ const [L,C,H]=toLch(c); if(C<.035) return L>.85?'blanc':L<.35?'noir':'gris'; const t=TEINTE.find(x=>H<x[0])[1]; if(L>.88) return 'blanc '+({ rose:'rosé', rouge:'rosé', orange:'crème', ambre:'crème', jaune:'crème' }[t]||'glacé'); return t+(L<.48?' sombre':L>.8&&!/jaune|anis/.test(t)?' clair':''); };
+  function lireCouleurs(){ const vu=new Set(), par={}; style.cols.forEach((c,i)=>{ const m=nomCol(c), r=style.roles[c]||roleDef(i); if(!vu.has(m)){ vu.add(m); (par[r]=par[r]||[]).push(m); } }); let ch=0, fr=0;
+    style.cols.forEach((c,i)=>{ const [,C,H]=toLch(c), p=PART[style.roles[c]||roleDef(i)]; if(C<.035) return; if(H<115||H>330) ch+=p; else if(H>155&&H<300) fr+=p; }); const t=ch+fr||1; return { par, ton:ch/t>.8?'chaude':fr/t>.8?'froide':ch>fr?'chaude, avec des contrepoints froids':'froide, avec des contrepoints chauds' }; }
+  function descAuto(o){ const L=[], S=o.son?lireSon():null, C=o.cols?lireCouleurs():null, P=C?C.par:{}, dom=P.dominante||P.importante||Object.values(P)[0], autres=[...(P.importante||[]),...(P.tertiaire||[])].filter(x=>!dom||!dom.includes(x));
+    if(S){ const E=S.seg.map(s=>s.en), eM=Math.max(...E), em=Math.min(...E), niv=s=>eM-em<.12?'régulier':s.en>em+.72*(eM-em)?'intense':s.en>em+.4*(eM-em)?'soutenu':s.en>em+.15*(eM-em)?'posé':'calme';
+      const moyE=S.seg.reduce((a,s)=>a+s.en*(s.j-s.i),0)/S.n; const vxT=S.seg.every(s=>s.vx>.4); L.push('Mix de '+mmss(S.n)+(S.bpm?', environ '+S.bpm+' bpm':'')+', '+(S.ecart>16?'très contrasté':S.ecart>7?'avec des moments calmes et des moments forts':'à l’énergie régulière')+(moyE>.62?', dense dans l’ensemble':moyE<.4?', plutôt calme dans l’ensemble':'')+(vxT?', avec des voix ou des synthés chantants tout du long':'')+'.');
+      S.seg.forEach((s,k)=>{ const av=S.seg[k-1], a=[]; const dr=s.dr>.5, ba=s.ba>.5, dA=av&&av.dr>.5, bA=av&&av.ba>.5;
+        a.push(dr?(av&&!dA?'la batterie entre':s.kd<.5?'batterie légère, peu de kicks':'batterie'):(dA?'la batterie s’arrête':s.dr>.15?'batterie par moments':'sans batterie')); a.push(ba?(av&&!bA?'la basse arrive':'basse'):(bA?'la basse se retire':'peu de basse')); if(s.vx>.4&&!vxT) a.push('voix ou synthé chantant');
+        const bout=k===0&&s.pente>8?'montée progressive':k===S.seg.length-1&&s.pente<-8?'le son s’éteint':s.pente>5?'ça monte':s.pente<-5?'ça redescend':''; if(bout) a.push(bout);
+        L.push(mmss(s.i)+' à '+mmss(s.j)+' : '+niv(s)+', '+a.join(', ')+'.'); });
+      const f=[]; if(S.dep.length) f.push((S.dep.length>1?'départs à ':'départ à ')+liste(S.dep.map(mmss))); if(S.coup.length) f.push((S.coup.length>1?'coupures à ':'coupure à ')+liste(S.coup.map(mmss))+' (le dôme se vide, puis repart)'); if(f.length) L.push('Moments à marquer : '+f.join(' ; ')+'.');
+      const R=lireReconnus(); if(R.length) L.push('Sons reconnus : '+R.join(', ')+'.'); }
+    if(C&&S){ const seg=S.seg.slice().sort((a,b)=>a.en-b.en), bas=seg[0], ht=seg[seg.length-1]; L.push('Couleurs : '+(dom?dom[0]+' partout en base':'')+(autres.length?', '+liste(autres)+' quand l’énergie monte (surtout à '+mmss(ht.i)+')':'')+(P.accent?', '+liste(P.accent)+' par touches':'')+(P.flash?', '+liste(P.flash)+' pour les coups forts':'')+'. Passages calmes plus sombres, comme à '+mmss(bas.i)+'.'); }
+    else if(C){ L.push('Univers de couleurs : ambiance '+C.ton+'.');
+      if(dom) L.push(maj1(liste(dom))+' : la lumière de base, présente dans tout le mix.'); if(autres.length) L.push(maj1(liste(autres))+' : en réponse, pour faire évoluer les phases et porter les montées.');
+      if(P.accent) L.push(maj1(liste(P.accent))+' : par petites touches, sur les détails.'); if(P.flash) L.push(maj1(liste(P.flash))+' : éclats brefs, sur les coups forts seulement.');
+      L.push('Garder du noir autour pour que les couleurs ressortent ; fondus doux entre teintes voisines.'); }
+    return L.slice(0,MAXL).join('\n').slice(0,1500); }
+  /* « Description auto » : sources à cocher, combinables ; une source pas encore faite ne se coche pas. Le texte est proposé dans la fenêtre, rien n'est enregistré avant « Valider » */
+  function descPop(w,mettre){ const pop=document.createElement('div'); pop.className='sub'; const son=analyseFaite(), nu=style.cols.length>0;
+    const ligne=(id,t,ok,vide)=>'<label class="src'+(ok?'':' off')+'"><input type="checkbox" id="'+id+'"'+(ok?'':' disabled')+'><span>'+t+'</span>'+(ok?'':'<i>'+vide+'</i>')+'</label>';
+    pop.innerHTML='<div class="mx"><div class="r"><b style="font-size:14px">Description auto</b><span style="flex:1"></span><button class="chip" data-x style="align-self:auto">✕</button></div>'
+      +ligne('mxSon','À partir de l’analyse audio',son,'pas encore faite')+ligne('mxNu','À partir du nuancier',nu,'pas encore fait')+'<button class="chip" id="mxGo" disabled>Créer la description</button></div>';
+    w.m.appendChild(pop); const p=x=>pop.querySelector(x); pop.addEventListener('change',()=>{ p('#mxGo').disabled=!(p('#mxSon').checked||p('#mxNu').checked); });
+    pop.addEventListener('click',e=>{ const b=e.target.closest('button'); if(e.target===pop||(b&&b.dataset.x!==undefined)){ pop.remove(); return; } if(!b||b.id!=='mxGo') return; const o={ son:p('#mxSon').checked, cols:p('#mxNu').checked }; pop.remove(); let t=''; try{ t=descAuto(o); }catch(x){ console.error(x); } mettre(t); }); }
+
   async function openDesc(){ const w=modal('Description globale du mix'), q=s=>w.m.querySelector(s);
     try{ await load(); }catch(e){ w.add('<div>⚠ '+esc(e.message)+'</div>'); return; }
-    w.add('<div class="mut">Ambiance, univers, ce qu’il faut éviter… Toute création d’animation de ce mix en tiendra compte ('+MAXL+' lignes max).</div><textarea id="mxTxt" rows="'+MAXL+'" maxlength="1500" spellcheck="false"></textarea>'+foot);
+    w.add('<div class="mut">Ambiance, univers, ce qu’il faut éviter… Toute création d’animation de ce mix en tiendra compte ('+MAXL+' lignes max).</div><div class="r"><span style="flex:1"></span><button class="chip" id="mxPrec" hidden>Remettre mon texte</button><button class="chip" id="mxDAuto">Description auto</button></div><textarea id="mxTxt" rows="'+MAXL+'" maxlength="1500" spellcheck="false"></textarea>'+foot);
     const t=q('#mxTxt'), count=()=>{ const L=t.value.split('\n'); if(L.length>MAXL) t.value=L.slice(0,MAXL).join('\n'); q('#mxMsg').textContent=t.value.split('\n').length+' / '+MAXL+' lignes'; };
-    t.value=style.desc; t.oninput=count; count(); t.focus();
+    t.value=style.desc; t.oninput=count; count(); t.focus(); let avant='';
+    q('#mxDAuto').onclick=()=>descPop(w,txt=>{ if(!txt){ q('#mxMsg').textContent='⚠ description impossible à créer'; return; } if(q('#mxPrec').hidden) avant=t.value; t.value=txt; count(); q('#mxPrec').hidden=!avant.trim(); q('#mxMsg').textContent='Proposition : ajuste puis valide.'; });
+    q('#mxPrec').onclick=()=>{ t.value=avant; q('#mxPrec').hidden=true; count(); };
     const texte=()=>t.value.split('\n').map(l=>l.replace(/^\s*#+\s*|<!--|-->/g,'')).join('\n').trim(), garde=texte();
     wire(w,()=>({ desc:texte() })); garder(w,()=>texte()!==garde,'Valider cette description ?'); }
 
