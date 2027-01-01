@@ -11,7 +11,7 @@
     +'@media (max-width:820px){#gifHelp{flex-direction:column;justify-content:flex-start}#gifHelp .chap{flex-direction:row;flex-wrap:wrap;justify-content:center;width:100%}#gifHelp .chap b{display:none}#gifHelp .chap button{white-space:nowrap;padding:5px 9px;font-size:13px}#gifHelp canvas{max-width:calc(100vw - 28px);max-height:calc(100vh - 170px)}}';
   document.head.appendChild(css);
   const side=document.querySelector('.side'), tabs=side&&side.querySelector('.tabs'); if(!tabs) return;
-  const mode=c=>side.classList.contains(c), here=()=>mode('ytmode')?'son':mode('ambimode')?'ambi':document.body.classList.contains('cmpOn')?'recul':mode('logmode')||mode('eventmode')?'events':'phases';
+  const mode=c=>side.classList.contains(c), here=()=>document.body.classList.contains('gphOn')?'graph':mode('ytmode')?'son':mode('ambimode')?'ambi':document.body.classList.contains('cmpOn')?'recul':mode('logmode')||mode('eventmode')?'events':'phases';
   async function show(id){ if(document.getElementById('gifHelp')) return; const m=document.createElement('div'); m.id='gifHelp'; document.body.appendChild(m);
     let L=[], c=0, i=0, dec=null, tour=0;
     const end=()=>{ tour++; removeEventListener('keydown',key,true); m.remove(); };

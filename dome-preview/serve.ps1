@@ -111,7 +111,7 @@ public static class Srv {
     lock (Lock) {
       string md = MixDir(root, dir), bk = Path.Combine(md, "clean", "backups", id); if (!Directory.Exists(bk)) return "sauvegarde introuvable";
       string tn = Path.GetFileName(txt ?? ""); int n = 0;
-      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json", "layers.js", "layers-plan.json", "curves.json", "CONTEXT.md" }) {
+      foreach (string name in new string[] { tn, "fxmap.js", "events-timing.json", "layers.js", "layers-plan.json", "curves.json", "graphs.json", "CONTEXT.md" }) {
         if (name == "") continue; if (name == tn && (!tn.StartsWith("descriptif-") || !tn.EndsWith(".txt"))) continue;
         string src = Path.Combine(bk, name); if (File.Exists(src)) { File.Copy(src, Path.Combine(md, name), true); n++; }
       }
@@ -305,7 +305,7 @@ public static class Srv {
   }
   static string SaveMixFile(string body, string root, string mix, string name, string backup) {
     if (!Regex.IsMatch(mix ?? "", @"^[A-Za-z0-9_-]{1,40}$")) return "KO mix invalide";
-    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || name == "curves.json" || name == "CONTEXT.md" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
+    name = Path.GetFileName(name ?? ""); bool okName = name == "fxmap.js" || name == "events-timing.json" || name == "layers.js" || name == "layers-plan.json" || name == "curves.json" || name == "graphs.json" || name == "CONTEXT.md" || Regex.IsMatch(name, @"^descriptif-[A-Za-z0-9_-]+\.txt$");
     if (!okName) return "KO fichier refusé";
     if (!Regex.IsMatch(backup ?? "", @"^[A-Za-z0-9_-]{3,60}$")) return "KO identifiant de sauvegarde invalide";
     if (body == null || body.Length < 2) return "KO contenu vide pour " + name;
@@ -315,6 +315,7 @@ public static class Srv {
     if (name == "layers.js" && body.IndexOf("window.LAYERS", StringComparison.Ordinal) < 0) return "KO layers.js ne contient pas window.LAYERS (début reçu : " + body.Substring(0, Math.Min(40, body.Length)).Replace("\n", " ") + ")";
     if (name == "layers-plan.json" && !body.TrimStart().StartsWith("{")) return "KO layers-plan.json ne commence pas par {";
     if (name == "curves.json" && !body.TrimStart().StartsWith("{")) return "KO curves.json ne commence pas par {";
+    if (name == "graphs.json" && !body.TrimStart().StartsWith("{")) return "KO graphs.json ne commence pas par {";
     lock (Lock) {
       string md = Path.GetFullPath(Path.Combine(root, "mixes", mix)); if (!md.StartsWith(root) || !Directory.Exists(md)) return "KO mix introuvable";
       string target = Path.Combine(md, name), bk = Path.Combine(md, "clean", "backups", backup); Directory.CreateDirectory(bk);
@@ -691,7 +692,7 @@ public static class Srv {
   static string MixBackup(string root, string mixDir, string bk) {
     try {
       Directory.CreateDirectory(bk);
-      foreach (string f in Directory.GetFiles(mixDir)) { string n = Path.GetFileName(f); if (n == "fxmap.js" || n == "layers.js" || n == "layers-plan.json" || n == "events-plan.json" || n == "events-timing.json" || n == "curves.json" || n == "CONTEXT.md" || (n.StartsWith("descriptif-") && n.EndsWith(".txt") && !n.EndsWith(".bak.txt"))) File.Copy(f, Path.Combine(bk, n), true); }
+      foreach (string f in Directory.GetFiles(mixDir)) { string n = Path.GetFileName(f); if (n == "fxmap.js" || n == "layers.js" || n == "layers-plan.json" || n == "events-plan.json" || n == "events-timing.json" || n == "curves.json" || n == "graphs.json" || n == "CONTEXT.md" || (n.StartsWith("descriptif-") && n.EndsWith(".txt") && !n.EndsWith(".bak.txt"))) File.Copy(f, Path.Combine(bk, n), true); }
       File.Copy(Path.Combine(root, "show.template.html"), Path.Combine(bk, "show.template.html"), true); return "";
     } catch (Exception ex) { return ex.Message; }
   }
@@ -716,12 +717,22 @@ public static class Srv {
       string h = o.Substring(0, o.Length - 1).TrimEnd(); File.WriteAllText(f, h + (h.EndsWith("{") ? "" : ", ") + "\"" + st + "\": " + ms + "}", new UTF8Encoding(false));
     } catch (Exception) { }
   }
+  static string FindNode() { string n = FindExe("node.exe", "OpenJS.NodeJS*"); if (n != null) return n; foreach (string v in new string[] { "ProgramFiles", "ProgramFiles(x86)" }) { string p = Environment.GetEnvironmentVariable(v); if (string.IsNullOrEmpty(p)) continue; string f = Path.Combine(p, "nodejs\\node.exe"); if (File.Exists(f)) return f; } return null; }
+  // Animations nodales : l'IA du prompteur reçoit les outils du serveur MCP local (tools/mcp-animadome.js, il faut Node.js) ; elle n'écrit jamais graphs.json elle-même.
+  static string McpArgs(string root, out string regle) {
+    string node = FindNode(), mcp = Path.Combine(root, "tools", "mcp-animadome.js");
+    if (node == null || !File.Exists(mcp)) { regle = " Les outils des animations nodales ne sont pas disponibles ici (Node.js absent) : pour une demande qui commence par [GRAPH], dis-le a l'auteur et ne modifie rien."; return ""; }
+    string cfg = Path.Combine(Path.GetTempPath(), "animadome-mcp.json"); File.WriteAllText(cfg, "{\"mcpServers\":{\"animadome\":{\"command\":" + Json(node) + ",\"args\":[" + Json(mcp) + "]}}}", new UTF8Encoding(false));
+    regle = " Animations nodales (demande qui commence par [GRAPH], ou effet nouveau a creer) : passe uniquement par les outils mcp__animadome__*, en commencant par guide ; verifie avant d'ecrire ; termine en donnant le nom de l'animation et ses parametres. Exception, demande qui parle d'une brique Prompt : son code s'ecrit comme un effet de l'outil (moteur-effets.md), puis son nom s'inscrit dans le noeud (option fx) avec ecrire_animation.";
+    return " --mcp-config \"" + cfg + "\" --allowedTools \"mcp__animadome\"";
+  }
   static bool RunClaude(string root, string input, string model, out string result, out string error) {   // un échange avec Claude Code, dans la session en cours s'il y en a une
     var args = new StringBuilder("-p --restricted --strict-mcp-config --tools \"Read,Edit,Write,Glob,Grep\" --permission-mode acceptEdits --output-format stream-json --verbose");
     if (model.Length > 0) args.Append(" --model " + model);
     if (_aiSession.Length > 0) args.Append(" --resume " + _aiSession);
-    args.Append(" --append-system-prompt \"Tu es lance par le prompteur d'ANIMADOME. Reponds en francais, en quelques phrases simples. Lis CLAUDE.md et le CONTEXT.md du mix avant d'agir. Tu n'as aucune commande : ne lance rien (ni build.ps1, ni veilleur) et ne modifie pas prompts-done.json, le serveur s'en charge apres ta reponse. Les scripts ne sont pas modifiables. Pour toute animation creee ou retouchee, applique l'ensemble de regles de dome-preview/docs/moteur-effets.md, section Dessiner avec les barres. Si la demande est ambigue ou impossible, dis-le au lieu de deviner.\"");
-    args.Append(" --disallowedTools \"Edit(**/*.ps1)\" \"Edit(**/*.bat)\" \"Edit(**/*.cmd)\" \"Edit(**/*.exe)\"");
+    string regleG; args.Append(McpArgs(root, out regleG));
+    args.Append(" --append-system-prompt \"Tu es lance par le prompteur d'ANIMADOME. Reponds en francais, en quelques phrases simples. Lis CLAUDE.md et le CONTEXT.md du mix avant d'agir. Tu n'as aucune commande : ne lance rien (ni build.ps1, ni veilleur) et ne modifie pas prompts-done.json, le serveur s'en charge apres ta reponse. Les scripts ne sont pas modifiables. Pour toute animation creee ou retouchee, applique l'ensemble de regles de dome-preview/docs/moteur-effets.md, section Dessiner avec les barres. Si la demande est ambigue ou impossible, dis-le au lieu de deviner. Le fichier graphs.json d'un mix ne s'ecrit jamais a la main." + regleG + "\"");
+    args.Append(" --disallowedTools \"Edit(**/*.ps1)\" \"Edit(**/*.bat)\" \"Edit(**/*.cmd)\" \"Edit(**/*.exe)\" \"Edit(**/graphs.json)\"");
     var psi = new System.Diagnostics.ProcessStartInfo(FindClaude(), args.ToString()); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardInput = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true; psi.StandardOutputEncoding = Encoding.UTF8; psi.StandardErrorEncoding = Encoding.UTF8; psi.WorkingDirectory = RepoRoot(root); CleanEnv(psi);
     string res = null; bool failed = false; var err = new StringBuilder();
     try {
@@ -1010,7 +1021,7 @@ public static class Srv {
       }
       string rel = Uri.UnescapeDataString(c.Request.Url.AbsolutePath).TrimStart('/'); if (rel == "") rel = "show.html";
       string full = Path.GetFullPath(Path.Combine(root, rel));
-      if (full.StartsWith(root) && !File.Exists(full) && Regex.IsMatch(c.Request.Url.AbsolutePath, @"/(clean/phase-\d+\.json|layers\.js)$")) { byte[] nb = Encoding.UTF8.GetBytes("null"); c.Response.ContentType = c.Request.Url.AbsolutePath.EndsWith(".js") ? "text/javascript" : "application/json"; c.Response.ContentLength64 = nb.Length; c.Response.OutputStream.Write(nb, 0, nb.Length); c.Response.Close(); return; }   // pas encore de rapport de nettoyage : réponse vide plutôt qu'une erreur 404 dans la console
+      if (full.StartsWith(root) && !File.Exists(full) && Regex.IsMatch(c.Request.Url.AbsolutePath, @"/(clean/phase-\d+\.json|layers\.js|graphs\.json)$")) { byte[] nb = Encoding.UTF8.GetBytes("null"); c.Response.ContentType = c.Request.Url.AbsolutePath.EndsWith(".js") ? "text/javascript" : "application/json"; c.Response.ContentLength64 = nb.Length; c.Response.OutputStream.Write(nb, 0, nb.Length); c.Response.Close(); return; }   // pas encore de rapport de nettoyage : réponse vide plutôt qu'une erreur 404 dans la console
       if (!full.StartsWith(root) || !File.Exists(full)) { c.Response.StatusCode = 404; c.Response.Close(); return; }
       using (var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
         long len = fs.Length, start = 0, end = len - 1; string range = c.Request.Headers["Range"];

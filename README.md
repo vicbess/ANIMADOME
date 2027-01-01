@@ -54,11 +54,14 @@ Ne télécharge que des contenus que tu as le droit d'utiliser.
 ### 6. Rythmer et ponctuer
 ![Rythmer et ponctuer](dome-preview/docs/img/guide-6-events.gif)
 
-### 7. Prendre du recul
-![Prendre du recul](dome-preview/docs/img/guide-7-recul.gif)
+### 7. Fabriquer ses animations
+![Fabriquer ses animations](dome-preview/docs/img/guide-7-graph.gif)
 
-### 8. Partager
-![Partager](dome-preview/docs/img/guide-8-partage.gif)
+### 8. Prendre du recul
+![Prendre du recul](dome-preview/docs/img/guide-8-recul.gif)
+
+### 9. Partager
+![Partager](dome-preview/docs/img/guide-9-partage.gif)
 
 Une phase dont un collaborateur a publié une autre version devient **jaune striée de rouge**. Les fichiers audio ne sont jamais publiés.
 
@@ -88,6 +91,16 @@ Les versions de l'outil sont des **étiquettes Git** (`v1.1.0`…) de la branche
 
 Seul le dépôt officiel de l'outil est utilisé ; il faut un accès en écriture pour publier.
 
+## Animations nodales (onglet GRAPH)
+
+L'onglet **GRAPH** (à côté de DESCRIPTIF, JOURNAL, EVENT BANK) sert à fabriquer une animation à la main, en reliant des briques : temps, position, son, rythme, motifs, couleurs, jusqu'à la brique Sortie. Le dôme reste à sa place et la montre en direct, en 2D, en 3D ou en Cinematic : seule, ajoutée au mix, ou réduite à la sortie du nœud sélectionné. Les briques « À la main » (flèche, point, barres, chemin) se dessinent directement sur le dôme 2D. On peut travailler par LED, par barre ou par forme, grouper des briques en un combo réutilisable, et exposer un réglage (◇) pour l'animer ensuite sur la timeline. L'animation se range dans EVENT BANK et se pose comme tout effet. Tant qu'on travaille sur l'animation seule, la timeline est la sienne, lue en boucle.
+
+Chaque prise a la couleur de son type de données (couleur, nombre, signal de 0 à 1, temps, angle, entier) et un fil ne relie que deux types qui vont ensemble : pendant qu'on tire un fil, tout ce qui ne peut pas le recevoir est grisé, et lâché dans le vide il propose les briques compatibles. Trois gestes pour aller vite : maintenir **Y** et glisser en travers des fils pour les couper, secouer un nœud pour le détacher (ses voisins restent reliés entre eux), glisser un nœud sur un fil pour l'y insérer. Le bouton **◉ Visualiseurs** (ou ◉ sur le titre d'un nœud) montre dans chaque nœud ce qu'il sort, en direct : le dôme en petit pour une valeur par LED, une courbe dans le temps pour un son, des coups ou un temps.
+
+Chaque effet d'EVENT BANK s'ouvre en graphe (bouton **Graphe**). Ceux qui ne se fabriquent pas en briques tiennent dans une brique **Prompt** : un texte, et le code que l'IA écrit d'après ce texte, avec des réglages à exposer. Un clic sur un effet posé (timeline ou journal) affiche son panneau à la place des onglets : un viewer de l'effet seul, calé sur sa durée, avec ses clés ; sa couleur et sa luminosité au sélecteur visuel ; sa position ; ses paramètres exposés ; et les options boucle, bounce (l'étirer le rejoue au lieu de le ralentir) et reverse (joué à l'envers). En Vue Phase, chaque effet posé est un layer de la timeline, à la couleur moyenne de son animation : on l'empile (glisser vers le haut ou le bas), on choisit son mode de fusion avec ce qui est dessous, et Ctrl + glisser sur un de ses bords règle son fondu d'entrée ou de sortie. Le langage est décrit dans [`dome-preview/docs/graphes.md`](dome-preview/docs/graphes.md).
+
+Une IA locale peut écrire ces mêmes graphes (facultatif) : `dome-preview/tools/mcp-animadome.js` est un serveur MCP (il faut [Node.js](https://nodejs.org)), déclaré pour Claude Code dans `.mcp.json`. Chaque graphe est vérifié avant d'être enregistré, et se reprend à la main dans l'onglet GRAPH.
+
 ## Connecter une IA au prompteur
 
 Sous le panneau de droite, **Connecter l'IA** lance Claude Code en arrière-plan pour chaque prompt envoyé après la connexion ; la progression et la réponse s'affichent au-dessus du prompteur. Il faut Claude Code installé et connecté une fois (`claude auth login`). Il peut lire et modifier les fichiers du projet, mais ne lance aucune commande et ne modifie pas les scripts ; le serveur reconstruit la page ensuite. Pour « Créer l'anim de la phase » et « Clean anim/transitions de phase », il suit les règles d'animation du projet (`dome-preview/docs/moteur-effets.md`), voit le résultat en images et se corrige (Edge ou Chrome requis).
@@ -110,6 +123,7 @@ ANIMADOME/
 ├─ setup.ps1                 premier démarrage (Git, identité, mix, audio)
 ├─ CLAUDE.md                 consignes pour un assistant
 ├─ CHANGELOG.md              versions publiées
+├─ .mcp.json                 accès d'une IA locale aux animations nodales (facultatif)
 ├─ .claude/skills/           connaissances pour un assistant (son et lumière, motion design)
 ├─ Ambisonie/ambisonic/      encodeur stéréo vers ambisonie
 ├─ dome-preview/
@@ -124,6 +138,7 @@ ANIMADOME/
 │  ├─ assets/                logo et textures de la vue Cinematic
 │  ├─ docs/moteur-effets.md  effets et règles d'animation (mémoire de l'outil)
 │  ├─ compare.js             vue Comparer : deux versions du mix côte à côte
+│  ├─ graph/                 animations nodales : structure, briques, moteur, bibliothèque convertie, lien avec la page, onglet GRAPH
 │  ├─ tools/                 analyse du son et son installation (facultatives), contrôle en images, purge
 │  └─ mixes/                 dépôt séparé des mix (non suivi par ce dépôt)
 ├─ LICENSE                   MIT
@@ -140,6 +155,15 @@ audio-analysis\venv\Scripts\pip install numpy scipy scikit-learn librosa soundfi
 ```
 
 PyTorch avec CUDA est conseillé (environ 25 minutes pour un mix de 50 minutes sur une GTX 1080) ; sans carte graphique NVIDIA, l'analyse se fait sur le processeur, beaucoup plus lentement (depuis la 3.1.1). Les modèles se téléchargent au premier lancement. Les stems en option « vents » et « réverb » demandent en plus `pip install --no-deps audio-separator` (sans `--no-deps`, pip remplace PyTorch CUDA par une version plus lente).
+
+**SAM Audio sur un nouvel ordinateur.** Ce modèle de Meta isole les sons le plus proprement, mais son téléchargement demande un accord de Meta. Sa licence permet de le transmettre avec son texte : sur un ordinateur où il marche, prépare une copie (5,1 Go), puis installe-la sur l'autre, sans compte ni attente. Le second dossier peut aussi être une adresse `https://` où les fichiers sont en ligne.
+
+```
+powershell -ExecutionPolicy Bypass -File dome-preview\tools\install-sons.ps1 -CopieSam D:\SAM-Audio
+powershell -ExecutionPolicy Bypass -File dome-preview\tools\install-sons.ps1 -Sam -LicenceAcceptee -ModeleSam D:\SAM-Audio
+```
+
+`-LicenceAcceptee` veut dire que tu as lu et accepté la licence SAM (fichier `LICENSE` de la copie).
 
 Si l'audio à lire est décalé par rapport aux pistes analysées (silence ajouté par un export MP3, par exemple), il est recalé automatiquement.
 

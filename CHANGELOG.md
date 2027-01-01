@@ -1,5 +1,38 @@
 # Changelog
 
+## v4.0.0 — 2027-01-01
+
+**Sons du mix**
+- SAM Audio s'installe sur un nouvel ordinateur depuis une copie du modèle (dossier ou adresse https), sans attendre l'accord de Meta ni créer de compte : voir le README. Si le téléchargement échoue, l'installation l'explique.
+
+**EVENT BANK**
+- Filtre **Utilisés dans ce mix** : seulement les effets déjà employés dans le mix en cours.
+
+**Animations nodales (onglet GRAPH)**
+- Nouvel onglet **GRAPH** : une animation se fabrique en reliant des briques (temps, position, son, rythme, motifs, couleurs) jusqu'à une Sortie.
+- Le dôme reste le visualiseur, en 2D, 3D ou Cinematic : il montre l'animation en direct, **Seule** ou **Sur le mix**, ou la sortie du **Nœud sélectionné**.
+- Niveaux LED, barre, forme : une brique peut agir par LED, par barre ou par forme d'une GéoList.
+- Combos : plusieurs briques groupées en une seule, dans laquelle on entre ; enregistrables comme briques du mix.
+- Seuls les paramètres exposés (◇) d'une animation s'animent sur la timeline, avec leurs clefs et leurs courbes.
+- Briques Son et Rythme : stems, sons reconnus, kicks, temps et mesures.
+- **39 effets de l'outil sont désormais rendus par leur graphe** (les 16 de la banque, Flash, Onde de choc, Spirale, Marée, Aurore, Déflagration, Langue, Rouleau…) : même rendu (Pyrobeats, Sylvasonic et Paradiseislst mesurés à plus de 99,8 % de la 3.2.0), et leurs paramètres exposés s'animent sur la timeline.
+- **Tout effet a son graphe** : le bouton **Graphe** de chaque effet d'EVENT BANK ouvre ses nœuds (version convertie, ou brique Prompt au rendu identique).
+- Brique **Prompt (IA)**, pour ce qui ne se fabrique pas en briques (morph, effet trop long ou trop varié) : un texte, le code que l'IA écrit d'après ce texte, quatre réglages à exposer, une couleur et un masque en sortie.
+- Dans GRAPH, en « Seule », la timeline est celle de l'animation, lue en boucle.
+- **Types de données** : chaque prise a la couleur de son type (couleur, nombre, signal, temps, angle, entier) ; un fil ne relie que des types qui vont ensemble, et ce qui ne peut pas le recevoir se grise quand on le tire.
+- **Gestes** : Y maintenu = ciseaux ; secouer un nœud le détache ; le glisser sur un fil l'y insère.
+- **Visualiseurs** (◉) : chaque nœud montre en direct ce qu'il sort (dôme en petit, ou courbe dans le temps).
+- Briques « À la main » : Direction, Point, Sélection de barres et Trajet se règlent en dessinant directement sur le dôme 2D (flèche, point, barres choisies dans l'ordre, chemin libre).
+- Un clic sur un effet posé (timeline ou journal) affiche son panneau à la place des onglets ; le désélectionner le referme. On y trouve le **viewer de l'effet** (l'effet seul, en boucle, pause au clic, avec ses clés), sa couleur et sa luminosité au sélecteur visuel (roue, carré ou anneau + triangle), sa position et ses paramètres exposés. Le dôme et la timeline de la page restent ceux du mix.
+- **Boucle**, **bounce** et **reverse** : sur un effet posé, en boucle ou bounce la poignée de fin n'en change plus la vitesse (plus long, l'animation se rejoue, ou fait l'aller-retour) ; reverse la joue à l'envers.
+- **Layers** : en Vue Phase, chaque effet posé est un layer à la couleur moyenne de son animation, dans une rangée (on le glisse vers le haut pour le passer par-dessus). Chaque layer a son mode de fusion (ajouter, recouvrir, écran, éclaircir, multiplier) et ses fondus d'entrée et de sortie : Ctrl + glisser sur son bord gauche ou droit.
+- Corrigé : teinter un effet blanc posé par-dessus un autre donnait des teintes au hasard LED par LED.
+- Les animations nodales sont dans EVENT BANK et dans le journal comme les autres, et partent avec les phases publiées.
+- Accès facultatif pour une IA locale (serveur MCP `tools/mcp-animadome.js`, Node.js) : elle écrit le même graphe, vérifié avant d'être enregistré, que l'on reprend à la main.
+
+**Tutoriels**
+- Images refaites, avec une nouvelle étape « Fabriquer ses animations » (bouton **?** et README).
+
 ## v3.2.0 — 2026-12-30
 
 **Sons du mix**

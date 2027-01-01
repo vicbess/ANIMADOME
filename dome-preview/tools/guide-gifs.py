@@ -1,6 +1,6 @@
 """Tutoriels en images (docs/img/) : un GIF par grande étape, plus guide.json (lu par help.js, bouton « ? »). Les mêmes GIF illustrent le README.
 Usage : serveur lancé sur 8766 (serve.ps1 -Port 8766), puis python tools/guide-gifs.py [n° d'étape ...]   (GUIDE_URL et GUIDE_PORT : autre adresse, autre port d'Edge)
-Edge sans fenêtre, profil jetable ; toute écriture de la page est bloquée (rien n'est enregistré, envoyé ni publié).
+Modules Python : websocket-client et pillow (dans un venv à part). Edge sans fenêtre, profil jetable ; toute écriture de la page est bloquée (rien n'est enregistré, envoyé ni publié).
 Une image = (titre, astuce, script qui prépare l'écran puis rend le ou les éléments à montrer[, options]) ; options : clic (point ou élément à cliquer d'abord), anim (nombre d'images animées, instant de départ), large (largeur minimale cadrée).
 Mix montré : pyrobeats, sauf 4e valeur de l'étape. L'étape « ambi » demande un mix dont l'ambisonie est créée, avec un son ajouté et placé (GUIDE_AMBI : son nom, sylvasonic par défaut)."""
 import base64, io, json, os, subprocess, sys, tempfile, time, urllib.request
@@ -15,14 +15,14 @@ EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 VW, VH, DPR, W, H, TOP, PAS = 1280, 720, 1.5, 1000, 580, 92, 220   # fenêtre, netteté, taille de l'image, bandeau du titre, ms entre deux images animées
 
 BLOCK = """
-(()=>{ const F=window.fetch; window.fetch=(u,o)=>{ if(o&&o.method&&o.method!=='GET'&&!/anim-versions|rec-ambi\?do=(list|status)&/.test(String(u))) return Promise.resolve(new Response('OK')); return F(u,o); }; navigator.sendBeacon=()=>true; })();
+(()=>{ const F=window.fetch; let gj=null; window.fetch=(u,o)=>{ const s=String(u); if(o&&o.method&&o.method!=='GET'&&!/anim-versions|rec-ambi\?do=(list|status)&/.test(s)){ if(/name=graphs\.json/.test(s)) gj=o.body; return Promise.resolve(new Response('OK')); } if(gj!==null&&/graphs\.json\?/.test(s)) return Promise.resolve(new Response(gj)); return F(u,o); }; navigator.sendBeacon=()=>true; })();   /* l'animation nodale de démonstration reste en mémoire : la page la relit comme si elle était enregistrée */
 """
 HELPERS = """
 window.W8=ms=>new Promise(r=>setTimeout(r,ms)); window.gQ=s=>document.querySelector(s);
 window.gB=t=>[...document.querySelectorAll('button,.tab,[role=button]')].find(x=>x.offsetParent&&x.textContent.trim().toLowerCase().startsWith(t.toLowerCase()));
 window.gTL=(t,y)=>{ const r=gQ('#tl').getBoundingClientRect(); return { x:r.left+(t-VW0)/(VW1-VW0)*r.width, y:r.top+y*r.height/gQ('#tl').height }; };
 window.gBox=(p,w,h)=>({ left:p.x-w/2, top:p.y-h/2, width:w, height:h });
-window.gReset=async()=>{ gClear(); document.querySelectorAll('#mxBox,#verModal').forEach(e=>e.remove()); document.querySelectorAll('button[data-k=""],button[data-r=""]').forEach(b=>b.click()); const m=gQ('#mixMenu'); if(m) m.hidden=true; document.querySelectorAll('.pubmenu.open').forEach(e=>e.classList.remove('open')); dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await W8(250); };
+window.gReset=async()=>{ gClear(); const gd=[...document.querySelectorAll('#gphDlg button')].find(b=>b.textContent.trim()==='Annuler'); if(gd) gd.click(); if(window.GRAPH&&GRAPH.dockFerme) GRAPH.dockFerme(); document.querySelectorAll('#mxBox,#verModal').forEach(e=>e.remove()); document.querySelectorAll('button[data-k=""],button[data-r=""]').forEach(b=>b.click()); const m=gQ('#mixMenu'); if(m) m.hidden=true; document.querySelectorAll('.pubmenu.open').forEach(e=>e.classList.remove('open')); dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await W8(250); };
 window.gClear=()=>document.querySelectorAll('.gHL').forEach(e=>e.remove());
 /* encadre les éléments, assombrit le reste (un seul élément), pose un curseur, rend le cadre utile */
 window.gShow=els=>{ gClear(); const vis=e=>{ let r=e.getBoundingClientRect(), t=r.top, b=r.bottom; for(let p=e.parentElement;p&&p!==document.body;p=p.parentElement) if(getComputedStyle(p).overflowY!=='visible'){ const q=p.getBoundingClientRect(); t=Math.max(t,q.top); b=Math.min(b,q.bottom); } return { left:r.left, top:t, width:r.width, height:Math.max(12,b-t) }; };
@@ -35,6 +35,11 @@ aiPoll=async()=>true; aiOn=true; aiApply(); au.muted=true; au.pause(); au.curren
 AMBI = "gB('AMBISONIE').click(); await W8(2500); "
 MENU = "gQ('#bMix').click(); "
 def item(n): return MENU + f"gB('{n}').click(); await W8(700); "
+# EVENT BANK : les vignettes, puis la fiche d'un effet (un clic sur sa vignette)
+EB = "gB('EVENT BANK').click(); await W8(600); if(!gQ('.evc.act')){ ([...document.querySelectorAll('.evc')].find(e=>e.textContent.trim()==='PulseSlow')||gQ('.evc')).click(); await W8(600); } "
+# onglet GRAPH ouvert sur une animation de démonstration (un modèle, gardé en mémoire : rien n'est enregistré)
+GR = "if(gQ('#gViz')&&gQ('#gViz').classList.contains('on')) gQ('#gViz').click(); if(!GRAPH.etat.graphs['Ma couronne']){ GRAPH.ecris('Ma couronne',JSON.parse(JSON.stringify(GRAPH.MODELES['Couronnes au kick'])),{ brouillon:true }); await W8(300); } if(!document.body.classList.contains('gphOn')){ gB('GRAPH').click(); await W8(800); } const gs=gQ('#gSel'); if(gs.value!=='Ma couronne'){ gs.value='Ma couronne'; gs.dispatchEvent(new Event('change')); await W8(700); } "
+NOEUD = "(()=>{ const n=[...document.querySelectorAll('#gMid .gN')].find(x=>/^Rythme/.test(x.textContent.trim())), r=n.querySelector('.gNh').getBoundingClientRect(); return { x:r.left+30, y:r.top+r.height/2 }; })()"
 
 GUIDES = [
  ('son', 'Partir du son', [
@@ -70,10 +75,20 @@ GUIDES = [
  ]),
  ('events', 'Rythmer et ponctuer', [
   ('Un event, un moment fort', 'Rare et bien placé, il frappe plus fort. Ici, l’éruption à 10:10.', "gB('JOURNAL').click(); return null;", {'anim': (16, 609.6), 'dome': True}),
-  ('Pioche dans l’EVENT BANK', 'Chaque event dit ce qu’il fait. Règle sa durée et sa couleur avant de l’ajouter.', "gB('EVENT BANK').click(); await W8(600); return gQ('.evc');", {'large': 760}),
-  ('Pose-le là où tu écoutes', 'Mets la lecture sur le coup, puis « + Ajouter ».', "gB('EVENT BANK').click(); await W8(500); return gQ('.evadd');", {'large': 700}),
-  ('Cale-le à l’oreille', 'En « Vue Phase », glisse l’event sur la timeline et étire sa poignée de fin.', "gQ('.evadd').click(); await W8(700); gQ('#phaseBtn').click(); await W8(900); return [gQ('#phaseBtn'),gQ('#tl')];", {'large': 1280}),
+  ('Pioche dans l’EVENT BANK', 'Les effets sont rangés par thème. Clique une vignette : elle dit ce qu’elle fait.', "gB('EVENT BANK').click(); await W8(600); return gQ('#eventList');", {'large': 760}),
+  ('Pose-le là où tu écoutes', 'Règle sa durée et sa couleur, puis « + Ajouter » à l’instant de lecture (ou glisse la vignette).', EB + "return gQ('.evc.act');", {'large': 760}),
+  ('Cale-le à l’oreille', 'En « Vue Phase », glisse l’event sur la timeline et étire sa poignée de fin.', EB + "gQ('.evadd').click(); await W8(700); gQ('#phaseBtn').click(); await W8(900); return [gQ('#phaseBtn'),gQ('#tl')];", {'large': 1280}),
+  ('Règle-le, clé par clé', 'Clique un effet posé : ses réglages prennent la place des onglets. Le losange pose une clé.', "if(gQ('#phaseBtn').textContent.includes('Phase')) gQ('#phaseBtn').click(); gB('JOURNAL').click(); await W8(300); const e=EV.find(x=>x.name==='Éruption'&&x.on>600); au.currentTime=e.on+1; await W8(300); GRAPH.reglages({ ev:e }); await W8(900); for(let x=gQ('#gphDock');x&&!x.classList.contains('side');x=x.parentElement) if(x.scrollHeight>x.clientHeight+30) x.scrollTop=215; await W8(300); return gQ('#gphDock');", {'large': 760}),
   ('Écoute chaque couche', 'Dans le JOURNAL, coupe ou isole une animation pour savoir à quoi elle sert.', "if(gQ('#phaseBtn').textContent.includes('Phase')) gQ('#phaseBtn').click(); gB('JOURNAL').click(); await W8(500); return gQ('#evChips');", {'large': 760}),
+ ]),
+ ('graph', 'Fabriquer ses animations', [
+  ('Ouvre l’onglet GRAPH', 'Une animation se fabrique en reliant des briques. Le dôme la montre en direct, en boucle.', GR + "return null;"),
+  ('Pars d’un modèle', 'Un graphe vide, un modèle simple, ou un effet de la bibliothèque à transformer.', GR + "gQ('#gNew').click(); await W8(600); return gQ('#gphDlg .gD');", {'large': 900}),
+  ('Relie les briques', 'Chaque prise a la couleur de son type : un fil ne se branche que là où il a un sens.', GR + "gQ('#gCadre').click(); await W8(500); return gQ('#gMid');", {'large': 900}),
+  ('Regarde chaque signal', '« Visualiseurs » : chaque nœud montre ce qu’il sort, en petit dôme ou en courbe.', GR + "gQ('#gViz').click(); await W8(300); gQ('#gRange').click(); await W8(300); gQ('#gCadre').click(); await W8(1500); return gQ('#gMid');", {'large': 900}),
+  ('Expose tes réglages', 'Seuls les réglages exposés s’animent ensuite sur la timeline : à toi de les choisir.', GR + "gQ('#gCadre').click(); await W8(400); return gQ('#gIns');", {'clic': NOEUD, 'large': 760}),
+  ('Pose-la sur la timeline', 'À l’instant de lecture. Elle est aussi rangée dans l’EVENT BANK, avec les autres.', GR + "return gQ('#gPose');", {'large': 760}),
+  ('Ouvre un effet existant', 'Dans l’EVENT BANK, « Graphe » montre les briques d’un effet : fais-en ta version.', "gB('EVENT BANK').click(); await W8(500); " + EB + "return [...document.querySelectorAll('.evc.act button')].find(b=>b.textContent.trim()==='Graphe');", {'large': 760}),
  ]),
  ('recul', 'Prendre du recul', [
   ('Tourne autour en 3D', 'Glisse pour bouger la caméra : une forme lisible à plat peut se perdre sur le dôme.', "gQ('#b3d').click(); await W8(900); au.currentTime=612; await W8(600); return null;", {'anim': (16, 610), 'dome': True, 'orbite': True}),
@@ -81,8 +96,8 @@ GUIDES = [
   ('Va droit aux changements', 'En vert, les passages qui diffèrent. Clique dessus pour les revoir.', "for(let k=0;k<40;k++){ await W8(700); } return gQ('#tl');", {'large': 1280}),
  ]),
  ('partage', 'Partager', [
-  ('Publie tes phases', 'Description, nuancier et events partent avec elles. L’audio, lui, reste chez toi.', "if(document.body.classList.contains('cmpOn')) gQ('#bCmp').click(); await W8(400); gQ('#pubMenuBtn').click(); await W8(300); return gQ('#pubMenu .pubpanel');"),
-  ('Récupère le travail des autres', 'Phase par phase ou tout d’un coup. Une sauvegarde est faite, tu peux annuler.', "gQ('#updMenuBtn').click(); await W8(300); return gQ('#updMenu .pubpanel');"),
+  ('Publie tes phases', 'Description, nuancier et events partent avec elles. L’audio, lui, reste chez toi.', "if(document.body.classList.contains('cmpOn')) gQ('#bCmp').click(); await W8(400); if(!gQ('#pubMenuBtn').offsetParent){ gQ('#calepBtn').click(); await W8(400); } gQ('#pubMenuBtn').click(); await W8(300); return gQ('#pubMenu .pubpanel');"),
+  ('Récupère le travail des autres', 'Phase par phase ou tout d’un coup. Une sauvegarde est faite, tu peux annuler.', "if(!gQ('#updMenuBtn').offsetParent){ gQ('#calepBtn').click(); await W8(400); } gQ('#updMenuBtn').click(); await W8(300); return gQ('#updMenu .pubpanel');"),
  ]),
 ]
 

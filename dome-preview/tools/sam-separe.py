@@ -12,9 +12,10 @@ def factice(n, k=()):   # modules exigés à l'import mais jamais utilisés ici 
 factice('torchcodec'); factice('torchcodec.decoders', ('AudioDecoder', 'VideoDecoder')); factice('torchcodec.encoders', ('AudioEncoder',)); factice('randomname')
 import numpy as np, torch, torchaudio, soundfile as sf
 from sam_audio import SAMAudio, SAMAudioProcessor
-d = sys.argv[1]; nom = os.environ.get('ANIMADOME_SAM', 'facebook/sam-audio-small'); dev = 'cuda' if torch.cuda.is_available() else 'cpu'; t0 = time.time()
+d = sys.argv[1]; copie = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'audio-analysis', 'sam-audio-small')   # modèle installé depuis une copie (install-sons.ps1 -ModeleSam) : aucun compte demandé
+nom = os.environ.get('ANIMADOME_SAM') or (copie if os.path.isfile(os.path.join(copie, 'checkpoint.pt')) else 'facebook/sam-audio-small'); dev = 'cuda' if torch.cuda.is_available() else 'cpu'; t0 = time.time()
 from huggingface_hub import snapshot_download
-try: nom = snapshot_download(nom, local_files_only=True)   # déjà sur le disque : aucune connexion
+try: nom = nom if os.path.isdir(nom) else snapshot_download(nom, local_files_only=True)   # déjà sur le disque : aucune connexion
 except Exception: nom = snapshot_download(nom)
 P = SAMAudioProcessor.from_pretrained(nom); M = SAMAudio._from_pretrained(model_id=nom, cache_dir=None, force_download=False, proxies=None, resume_download=None, local_files_only=True, token=None, visual_ranker=None, text_ranker=None, span_predictor=None).eval(); sr = P.audio_sampling_rate
 M.vision_encoder.model = None; M = M.to(dev); print('modele charge en %.0f s, %.1f Go' % (time.time() - t0, torch.cuda.memory_allocated() / 1e9 if dev == 'cuda' else 0), flush=True)

@@ -44,6 +44,7 @@ powershell -ExecutionPolicy Bypass -File dome-preview\watch-requests.ps1   (veil
 
 ## Où est quoi (architecture : `dome-preview/docs/ARCHITECTURE.md` ; tableau complet : MEMOIRE.md, « Où est quoi »)
 - `dome-preview/show.template.html` : **source** de la page ; `show.html` en est généré par `build.ps1`.
+- `dome-preview/graph/` : animations nodales (`docs/graphes.md`). **Tout effet a son graphe** (v4). `graphs.json` **jamais à la main** : onglet GRAPH ou MCP `animadome`.
 - `mixes/<mix>/` : `mix.json`, `descriptif-<mix>.txt`, `fxmap.js`, `events-timing.json` (**géré par la page**), analyse (calculée), `CONTEXT.md`, `publish/`.
 
 ## Git

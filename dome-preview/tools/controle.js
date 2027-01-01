@@ -23,6 +23,7 @@
       const coup=BT.kick.some((x,i)=>Math.abs(x-at)<.5&&(BT.kickS?BT.kickS[i]:1)>=.9); L.push('    plus grand saut de lumière (lissé sur 1 s) : '+Math.round(100*best)+' % vers '+sec(at)+(coup?' (un kick fort tombe là)':' (aucun coup fort là)')); };
     bord('Transition d\'entrée',P.start); bord('Transition de sortie',P.end);
     L.push('Contrôle du moteur : '+JSON.stringify(aniCheckPhase(phLab(PH.indexOf(P)))));
+    if(window.GRAPH&&GRAPH.soucis){ const gs=GRAPH.soucis(); if(gs.length) L.push('Animations nodales à corriger : '+gs.join(' ; ')); }
     /* empreinte de chaque phase (instants loin des bords) : le serveur compare avant / après pour repérer une autre phase modifiée par erreur */
     PH.forEach((p,i)=>{ const d=p.end-p.start; let h=0; for(const u of [.3,.45,.6,.7]){ computeBuf(p.start+u*d); for(let k=0;k<buf.length;k+=7) h=(Math.imul(h,31)+Math.round(buf[k]*200))|0; } L.push('SIG '+phLab(i)+' '+h); });
     await send('mesures',L.join('\n')); await send('fin','ok');

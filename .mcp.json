@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "animadome": { "command": "node", "args": ["dome-preview/tools/mcp-animadome.js"] }
+  }
+}
